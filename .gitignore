@@ -82,9 +82,12 @@ build-vision-cuda12.bat
 .cursor/
 
 /terminal/.ccache/
+bak/
+.agents/
 /.ccache/
 /terminal/.rocm-win/
 /.rocm-win/
+bak/*
 
 # Optional MCP raster cache
 *.tool-media/

@@ -27,6 +27,8 @@
       <svg class="st-icon st-icon--sm"><use href="web/sprite.svg#i-image"/></svg><span data-i18n="tab.images">Images</span></button>
     <button class="st-tab" role="tab" id="tab-btn-monitor" aria-controls="view-monitor" aria-selected="false" data-tab="monitor">
       <svg class="st-icon st-icon--sm"><use href="web/sprite.svg#i-activity"/></svg><span data-i18n="tab.monitor">Monitor</span></button>
+    <button class="st-tab" role="tab" id="tab-btn-logs" aria-controls="view-logs" aria-selected="false" data-tab="logs">
+      <svg class="st-icon st-icon--sm"><use href="web/sprite.svg#i-log"/></svg><span data-i18n="tab.logs">Log Stream</span></button>
     <button class="st-tab" role="tab" id="tab-btn-experts" aria-controls="view-experts" aria-selected="false" data-tab="experts" hidden>
       <svg class="st-icon st-icon--sm"><use href="web/sprite.svg#i-experts"/></svg><span>Experts</span></button>
     <button class="st-tab" role="tab" id="tab-btn-about" aria-controls="view-about" aria-selected="false" data-tab="about">
@@ -207,6 +209,27 @@
     </div>
   </section>
 
+  <!-- ============================ Log Stream ============================ -->
+  <section class="view view--logs" id="view-logs" role="tabpanel" aria-labelledby="tab-btn-logs" hidden>
+    <div class="logs">
+      <div class="st-card log-card">
+        <div class="log-head">
+          <span class="card-title">Log stream</span>
+          <label class="toggle-row log-follow"><span>Follow</span>
+            <button class="st-toggle" id="log-follow" role="switch" aria-checked="true"
+              aria-label="Show new log lines"></button></label>
+          <div class="log-actions">
+            <button class="st-btn st-btn--secondary" id="log-copy" type="button">Copy</button>
+            <button class="st-btn st-btn--secondary" id="log-clear-view" type="button">Clear view</button>
+            <button class="st-btn st-btn--secondary" id="log-reset-tail" type="button">Refresh tail</button>
+          </div>
+        </div>
+        <p class="muted small" id="log-status" role="status">Connecting to the engine log\u2026</p>
+        <pre id="log-stream" class="log-stream" tabindex="0" aria-label="Engine log stream"></pre>
+      </div>
+    </div>
+  </section>
+
   <!-- ============================ Experts (#5723; English only, like Monitor) ============================ -->
   <section class="view view--experts" id="view-experts" role="tabpanel" aria-labelledby="tab-btn-experts" hidden>
     <div class="experts">
@@ -338,6 +361,17 @@
     </div>
   </div>
 </aside>
+<!-- ============================ Offline veil ============================ -->
+<!-- shown while the server is not answering: the header stays usable, everything under it is covered (app.js
+     sets it from the same failure count as the "Server not reachable" pill) -->
+<div class="offline" id="offline" hidden>
+  <div class="offline__panel">
+    <svg class="st-icon offline__icon" aria-hidden="true"><use href="web/sprite.svg#i-warning"/></svg>
+    <div class="offline__title">Strata is not reachable</div>
+    <div class="offline__sub">The server stopped answering, so nothing here is live. Start it
+      again &mdash; this page reconnects by itself.</div>
+  </div>
+</div>
 <div class="scrim" id="scrim" hidden></div>
 <div class="st-toasts" id="toasts" aria-live="polite"></div>
 <script src="web/i18n.js"></script>

@@ -1,4 +1,4 @@
-"""serve/test_web_start_question.py - /?q= fills in the question and never sends it (#4221).
+"""serve/test_web_start_question.py - /?q= fills in the question and never sends it (#4221), and the page opens on the tab the run config names ("landing").
 
 Opening /?q=<text> used to put the text in the box and call send() on load, so any web page could link to
 http://127.0.0.1:<port>/?q=... and make the model answer, with the API key and the MCP tools saved in that browser,
@@ -31,7 +31,7 @@ const calls = [];                       // every request the page makes to its b
 const sends = [];                       // every time the page's send() runs
 const focus = [];
 const input = {value: "", style: {}, scrollHeight: 40, focus() { focus.push("input"); }};
-const page = {url: new URL(%(url)s), hash: ""};
+const page = {url: new URL(%(url)s), hash: %(hash)s};   // a browser never sends a # to the server, so the harness carries it separately
 const location = {
   get search() { return page.url.search; },
   get pathname() { return page.url.pathname; },
@@ -40,6 +40,8 @@ const location = {
 const history = {replaceState(_s, _t, url) { page.url = new URL(url, page.url); }};
 const innerHeight = 800;
 const $ = (id) => (id === "input" ? input : {focus() {}, set value(v) {}, get value() { return ""; }});
+// the page carries the run config's "landing" tab as a meta line (serve/server.py: landing_meta); %(meta)s is that line, or null when the config names none
+const document = {querySelector: () => (%(meta)s)};
 // a credentialed backend: the saved API key and the MCP tools are what a send would use
 async function fetch(path, opts) { calls.push({path: String(path), method: (opts && opts.method) || "GET", auth: !!(opts && opts.headers && opts.headers.Authorization)}); return {ok: true, json: async () => ({})}; }
 const StrataI18n = {lang: "en", setLanguage: async () => {}};
@@ -85,8 +87,9 @@ class StartQuestion(unittest.TestCase):
         assert m, "autosize() is gone"
         cls.autosize = m.group(0)
 
-    def run_page(self, url):
-        js = HARNESS % {"url": json.dumps(url), "start": self.start, "autosize": self.autosize}
+    def run_page(self, url, meta="null", hash='""'):
+        js = HARNESS % {"url": json.dumps(url), "start": self.start, "autosize": self.autosize,
+                        "meta": meta, "hash": hash}
         out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
@@ -117,6 +120,18 @@ class StartQuestion(unittest.TestCase):
             r = self.run_page(f"http://127.0.0.1:8080/?q={q}")["first"]
             self.assertEqual(r["sends"], 0)
             self.assertTrue(r["input"])
+
+    def test_the_landing_meta_opens_the_tab_the_config_asks_for(self):
+        # the run config's "landing" arrives as that meta line (serve/server.py: landing_meta)
+        r = self.run_page("http://127.0.0.1:8080/ui/", meta='{content: "#monitor"}')["first"]
+        self.assertIn("tab:monitor", r["focus"], "the page opens on the tab the config names")
+
+    def test_a_hash_and_a_question_beat_the_landing_meta(self):
+        self.assertIn("tab:about", self.run_page("http://127.0.0.1:8080/ui/", meta='{content: "#monitor"}',
+                                                 hash='"#about"')["first"]["focus"])
+        r = self.run_page("http://127.0.0.1:8080/ui/?q=hello", meta='{content: "#monitor"}')["first"]
+        self.assertIn("tab:chat", r["focus"], "a question in the address is asked on Chat")
+        self.assertIn("input", r["focus"])
 
     def test_the_page_never_calls_send_from_the_address(self):
         # the only things that call send() are the composer's own submit and the Enter key

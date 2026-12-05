@@ -82,16 +82,28 @@ main { flex: 1; min-height: 0; display: flex; }
 .chip .st-btn--icon { width: 22px; height: 22px; border-radius: 50%; }
 .chip .st-btn--icon .st-icon { width: 14px; height: 14px; }
 
-/* ---------------------------------------------------------------- monitor */
+/* ---------------------------------------------------------------- monitor + log stream */
 .view--monitor, .view--about, .view--experts { overflow-y: auto; }
+.view--logs { overflow: hidden; }
 /* #5723: the Experts view, a grid of the learned expert ranks (experts.js) */
 .experts { width: 100%; max-width: 1200px; margin: 0 auto; padding: 16px; box-sizing: border-box; }
 .experts-card { display: flex; flex-direction: column; gap: 8px; }
 .experts-grid-wrap { width: 100%; overflow: hidden; }
 #experts-grid { display: block; border-radius: 4px; background: var(--st-surface-2, transparent); }
 .experts-tip { min-height: 1.4em; font-variant-numeric: tabular-nums; }
-.monitor, .about { max-width: min(100%, 1920px); width: 100%; margin: 0 auto; padding: var(--st-s-6); display: flex; flex-direction: column;
-                   gap: var(--st-s-5); }
+.monitor, .logs, .about { max-width: min(100%, 1920px); width: 100%; margin: 0 auto; padding: var(--st-s-6); display: flex; flex-direction: column;
+                          gap: var(--st-s-5); }
+.logs { flex: 1; min-height: 0; padding: var(--st-s-6) var(--st-s-6) 0; }
+.log-card { display: flex; flex-direction: column; gap: var(--st-s-3); flex: 1; min-height: 0; padding: var(--st-s-5) var(--st-s-5) 0; }
+.log-head { display: flex; align-items: center; justify-content: space-between; gap: var(--st-s-3); flex-wrap: wrap; flex: none; }
+#log-status { flex: none; }
+.log-follow { gap: var(--st-s-3); font-size: var(--st-fs-sm); font-weight: var(--st-fw-medium); color: var(--st-ink-soft); }
+.log-follow .st-toggle { flex: none; }
+.log-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.log-actions .st-btn { height: 34px; padding: 0 12px; font-size: var(--st-fs-sm); }
+.log-stream { flex: 1; min-height: 0; max-height: none; margin: 0; overflow: auto; padding: var(--st-s-4); border: 1px solid var(--st-line);
+              border-radius: var(--st-r-md); background: var(--st-code-bg); color: var(--st-code-ink); font: 400 13px/1.55 var(--st-font-mono);
+              white-space: pre-wrap; overflow-wrap: anywhere; }
 .state-card { display: flex; flex-direction: column; gap: var(--st-s-3); }
 .state-card__head { display: flex; align-items: center; gap: var(--st-s-4); flex-wrap: wrap; }
 .state-card, .metric-card, .req-card, .ctx-card, .cc-card, .mcp-card { min-width: 0; }
@@ -204,6 +216,49 @@ main { flex: 1; min-height: 0; display: flex; }
 .st-toast { animation: toast-in 180ms var(--st-ease); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 
+/* ---------------------------------------------------------------- offline veil
+   The server stopped answering: the page body (everything under the header) is covered by a dark veil, so a
+   stopped Strata is obvious and its last numbers cannot be read as live. The header keeps its own z-index. */
+/* the fallback; app.js measures the real header and sets --st-header-h on the document when it shows the veil */
+:root {
+  --st-header-h: 60px;
+}
+
+.st-header {
+  height: var(--st-header-h);
+}
+.offline { 
+  position: fixed; 
+  inset: var(--st-header-h) 0 0 0; z-index: 45; 
+  display: flex; 
+  align-items: center;
+  justify-content: center;
+  padding: var(--st-s-6); 
+  background: rgba(9, 12, 14, .68); 
+  pointer-events: none;
+  animation: offline-in 220ms var(--st-ease);
+  backdrop-filter: blur(3px);
+}
+.offline__panel { 
+    background: rgba(255, 255, 128, .25);
+    border-radius: 32px;
+    padding: 24px 48px 32px 48px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--st-s-2);
+    text-align: center;
+    color: #fff;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, .5);
+  transform: translateY(-75%);
+}
+
+.offline__icon { width: 34px; height: 34px; color: var(--st-warn); }
+.offline__title { font-weight: var(--st-fw-black); font-size: var(--st-fs-xl); line-height: var(--st-lh-tight); }
+.offline__sub { font-size: var(--st-fs-md); color: rgba(255, 255, 255, .82); }
+@keyframes offline-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .offline { animation: none; } }
+
 /* ---------------------------------------------------------------- narrow screens */
 @media (max-width: 1000px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -239,7 +294,14 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
 @media (max-width: 640px) {
   .chat { padding: var(--st-s-5) var(--st-s-4); }
   .composer-wrap { padding: 0 var(--st-s-3) var(--st-s-3); }
-  .monitor, .about { padding: var(--st-s-4); }
+    .monitor,
+    .about {
+      padding: var(--st-s-4);
+    }
+  
+    .logs {
+      padding: var(--st-s-4) var(--st-s-4) 0;
+    }
   .facts { grid-template-columns: 1fr; gap: 2px; }
   .facts dd { margin-bottom: var(--st-s-2); }
   .cfg-form .st-input { max-width: none; }

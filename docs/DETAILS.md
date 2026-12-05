@@ -489,6 +489,29 @@ The server listens on `http://127.0.0.1:8080` (`--port` in setup, or edit the ru
 | Request totals in llama-server's metric names | `GET /metrics/prometheus` |
 | The MCP servers, their state and tools ([below](#tools-from-mcp-servers)) | `GET /mcp` |
 | API request monitor ([below](#api-request-monitor)) | `GET /api-monitor`, `GET /api/requests` |
+| The web app's page: Chat, Monitor, Log Stream, About ([below](#the-web-page-chat-images-monitor-about)) | `GET /` - and `/?q=<your question>` opens a chat already asking |
+
+`"dashboard": "/ui"` in the run config (or `serve/server.py --dashboard /ui`) serves the web page at `/ui/` instead
+of `/`, along with the styles, script, icon file and font the page loads for itself (`/ui/web/*`, `/ui/fonts/*`).
+`/` then redirects (301) to `/ui/`, keeping a `?q=` that came with it, so a bookmark or an old link still reaches the
+page; a page or a reverse proxy of your own that holds the root answers it first and never sends that request on.
+**The API is not in scope**:
+`/v1/chat/completions`, `/v1/messages`, `/health`, `/metrics` and the rest answer where they always have, so no
+client of Strata's API changes anything - and neither does the page, which asks for its files and for the API by
+relative URL ([#82](https://github.com/Niko1221/Strata/issues/82)) and reaches both under either spelling. Ask for
+`/ui` without the trailing slash and it redirects to `/ui/` the same way, because a browser would otherwise resolve
+those relative URLs against `/`. Anything else that is not answered here - a POST to `/`, or one of the page's files
+asked for at its old address - stays a 404. A path that is not one of the server's own (not `/web`, `/v1`,
+`/health`, ...) is refused before the model loads.
+
+`"landing": "#monitor"` in the run config (or `serve/server.py --landing monitor`) opens the page on the Monitor tab
+instead of Chat - `about` is the other one. The address Strata prints at startup, the one it opens in a browser and
+the one `/` redirects to all carry it (`/ui/#monitor`), and the served page carries it too as
+`<meta name="strata-landing" content="#monitor">`, because a browser never sends a `#` to a server: type `/ui/` by
+hand and the page opens Monitor and puts `#monitor` in its own address. Every view has its own address - `#chat`,
+`#monitor`, `#about` - so a bookmark says which one it is, and an address with a `?q=` opens Chat, because asking a
+question is what Chat is for. `chat` - or leaving `landing` out - is what the page has always done; an unknown value
+is refused before the model loads.
 
 ```python
 from openai import OpenAI

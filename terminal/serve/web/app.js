@@ -53,6 +53,45 @@ async function copyText(text, btn) {
   toast("success", tr("toast.copied", "Copied to clipboard"), "", 1800);
 }
 
+// ------------------------------------------------------------------ log stream
+const LOG_VIEW_MAX_LINES = 800;
+let logCursor = null, logLines = [], logAutoShow = store.get("log-follow", true);
+
+function logStatus(text) { $("log-status").textContent = text; }
+function paintLog() { $("log-stream").textContent = logLines.join("\n"); }
+function setLogAutoShow(on) { logAutoShow = !!on; $("log-follow").setAttribute("aria-checked", String(logAutoShow)); store.set("log-follow", logAutoShow); }
+
+async function loadLogs() {
+  const box = $("log-stream");
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 70;
+  try {
+    const query = logCursor === null ? "" : "?after=" + encodeURIComponent(logCursor);
+    const r = await fetch("logs" + query, { headers: headers() });
+    const d = {};
+    try { Object.assign(d, await r.json()); } catch (_) { }
+    if (r.status === 401) { logStatus("This server needs an API key. Add it under About > Settings."); return; }
+    if (!r.ok) { logStatus("Log stream not available: " + ((d.error && d.error.message) || ("HTTP " + r.status))); return; }
+    if (!d.available) { logStatus("No engine log file is configured."); return; }
+    if (typeof d.cursor === "number") logCursor = d.cursor;
+    const lines = d.lines || [];
+    if (lines.length) {
+      logLines.push(...lines);
+      if (logLines.length > LOG_VIEW_MAX_LINES) logLines.splice(0, logLines.length - LOG_VIEW_MAX_LINES);
+      paintLog();
+      if (logAutoShow && near) box.scrollTop = box.scrollHeight;
+    }
+    logStatus(`${d.file || "engine log"} · ${logLines.length} line${logLines.length === 1 ? "" : "s"} in view`);
+  } catch (e) {
+    logStatus("Could not read the log stream: " + (e && e.message ? e.message : String(e)));
+  }
+}
+
+setLogAutoShow(logAutoShow);
+$("log-follow").onclick = () => { logAutoShow = !logAutoShow; setLogAutoShow(logAutoShow); };
+$("log-copy").onclick = () => copyText(logLines.length ? logLines.join("\n") + "\n" : "");
+$("log-clear-view").onclick = () => { logLines = []; paintLog(); logStatus("Log view cleared. New engine log lines will appear below."); };
+$("log-reset-tail").onclick = () => { logCursor = null; logLines = []; paintLog(); logStatus("Reading the latest log tail…"); loadLogs(); };
+
 // ------------------------------------------------------------------ theme and tabs
 // the system's theme until the user picks one (only a click is saved)
 function setTheme(t, save) {
@@ -75,15 +114,18 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (e) => {
 let tab = "chat";
 const bootHash = location.hash;                       // the tab asked for in the address, kept for a tab that shows later (Experts)
 function showTab(name) {
-  tab = ["chat", "images", "monitor", "experts", "about"].includes(name) ? name : "chat";
+  tab = ["chat", "images", "monitor", "logs", "experts", "about"].includes(name) ? name : "chat";
   if (tab === "experts" && $("tab-btn-experts").hidden) tab = "chat";          // only when the model saves its expert profile (#5723)
   for (const b of document.querySelectorAll(".st-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
-  for (const v of ["chat", "images", "monitor", "experts", "about"]) $(`view-${v}`).hidden = v !== tab;
+  for (const v of ["chat", "images", "monitor", "logs", "experts", "about"]) $(`view-${v}`).hidden = v !== tab;
   if (tab === "experts") StrataExperts.start($("view-experts")); else StrataExperts.stop();
   if (tab === "images") $("img-prompt").focus();
+  // every view has its own address except chat, which is the page itself - with an app path ("dashboard") that keeps
+  // the address at /ui/ rather than /ui/#chat, which is what the config's "landing" and a bookmark both expect
   if (location.hash.slice(1) !== tab) history.replaceState(null, "", tab === "chat" ? location.pathname : `#${tab}`);
   if (tab === "chat") $("input").focus();
   if (tab === "monitor") loadMcp();
+  if (tab === "logs") loadLogs();
   if (tab === "about") loadConfig();
   if (lastMetrics) render(lastMetrics);
 }
@@ -146,6 +188,9 @@ async function loadHealth() {
     health = await (await fetch("health")).json();
     // Inkling-2-Mini: a page that never saved a thinking level starts at the server's own default level (low), not at the Qwen default (high)
     if (health.family === "inkling2" && typeof settings !== "undefined" && !(store.get("sampling", {}) || {}).thinking) settings.thinking = "low";
+    modelName = health.model || modelName;                                   // the idle tab title names the model
+    if (!statusShown) document.title = modelName;    // no status yet: the tab says which model this is (its full
+    // name; the server writes the same one into the page)
     renderEmptyChat();
     syncThinkingUI();
     $("tab-btn-images").hidden = !health.image_generation;
@@ -210,6 +255,17 @@ let metricsEpoch = 0;
 // poll agrees, or until the first poll that started after the POST arrives. (PR #3550 by sakuumomo)
 let metricsHold = null;
 let reqShowAll = false;   // the Monitor's request table: the last 12, or every one the server keeps (issue #35)
+// A PC that went to sleep or lost its network keeps the connection open until the browser gives up (tens of
+// seconds, which is what net::ERR_CONNECTION_TIMED_OUT is), and this loop waits for each request. So one poll is
+// given METRICS_TIMEOUT ms, and OFFLINE_AFTER failed polls in a row veil the page.
+const METRICS_TIMEOUT = 4000;
+const OFFLINE_AFTER = 3;
+function timedFetch(url, ms, opts = {}) {
+  const c = new AbortController();
+  const giveUp = setTimeout(() => c.abort(), ms);
+  return fetch(url, { ...opts, signal: c.signal }).finally(() => clearTimeout(giveUp));
+}
+// A poll that started before a Load or Unload can still say the opposite of what the page asked for.
 function metricsAgree(live, state) {
   const s = (live && live.state) || "";
   if (state === "unloaded") return s === "unloaded";
@@ -220,8 +276,10 @@ const keyFrom = () => tr("toast.keyFrom", "That is the key the server was starte
 async function poll() {
   const epoch = ++metricsEpoch;
   try {
-    const r = await fetch(reqShowAll ? "metrics?requests=all" : "metrics", {headers: headers()});
-    if (r.status === 401) {
+    const r = await timedFetch(reqShowAll ? "metrics?requests=all" : "metrics", METRICS_TIMEOUT, { headers: headers() });
+    if (r.status === 401) {                     // reachable, just needing a key: the veil must not cover it
+      metricsFailures = 0;
+      setOffline(false);
       setPill("error", tr("pill.keyNeeded", "API key needed"));
       if (!keyWarned) { keyWarned = true; toast("warn", tr("pill.keyNeeded", "API key needed"), tr("toast.keyAbout", "This server needs a key: add it under About > Settings.") + " " + keyFrom(), 12000); }
     } else if (r.ok) {
@@ -233,20 +291,37 @@ async function poll() {
       if (metricsHold && (metricsAgree(m.live, metricsHold.state) || epoch > metricsHold.after)) metricsHold = null;
       lastMetrics = m;
       metricsFailures = 0;
+      setOffline(false);
       render(lastMetrics);
     } else {
       throw new Error(`HTTP ${r.status}`);
     }
   } catch (e) {
-    if (++metricsFailures === 3) setPill("error", tr("pill.unreachable", "Server not reachable"));
+    // >= and not ==: a connection that breaks and half-recovers must still end up veiled, and re-asserting an
+    // already veiled page is one assignment
+    if (++metricsFailures >= OFFLINE_AFTER) {
+      setPill("error", tr("pill.unreachable", "Server not reachable"));
+      setOffline(true);
+    }
   }
   if (tab === "monitor" && ++mcpTick % 10 === 0) loadMcp();       // server states change rarely: every 10 s
+  if (tab === "logs") loadLogs();
   setTimeout(poll, 1000);
 }
 
+// The header badge's words are the page title too, so the browser tab shows what the model is doing without
+// opening the page.  While the model is idle the tab says which model this is instead: the last segment of its
+// name (qwen3.8-flash-next-iq3_xxs -> "iq3_xxs - Idle").
+const nameTail = (name) => String(name || "").split("-").filter(Boolean).pop() || "";
+const tps = (v) => (v == null ? null : fmt(v, v >= 1000 ? 0 : 1));      // 2,148 TPS · 47.3 TPS
+const TOOL_CALL = "writing a tool call: ";   // the server's phase text while a tool call is being written
+let modelName = "", statusShown = false;
 function setPill(state, text) {
   $("pill").dataset.state = state === "error" ? "queued" : state;
   $("pill-text").textContent = text;
+  statusShown = true;
+  const idleTag = state === "idle" ? nameTail(modelName) : "";
+  document.title = idleTag ? `${idleTag} - ${text}` : text;
   // a poll re-sets the sentence every second; refit only when its text changed
   if (text !== lastPillText) { lastPillText = text; fitHeader(); }
 }
@@ -379,11 +454,30 @@ $("unload-btn").onclick = async () => {
   }
 };
 
+// The pill alone is easy to miss: while the server is not answering, everything under the header is covered by a
+// dark veil (the header stays clickable, so the tabs and the theme button keep working). It lifts on the first
+// metrics response back, i.e. as soon as Strata is started again.
+function setOffline(on) {
+  const veil = $("offline");
+  if (!veil) return;                       // a page loaded from an older server has no veil to show
+  if (on) {                                // measured, so the veil starts under the header at any width
+    const h = Math.round(document.querySelector(".st-header").getBoundingClientRect().height) || 60;
+    document.documentElement.style.setProperty("--st-header-h", `${h}px`);
+  }
+  veil.hidden = !on;
+}
+// The browser knows a network is gone long before a request to it runs into the timeout above. The poll loop keeps
+// running either way, so starting Strata again lifts the veil without reloading.
+window.addEventListener("offline", () => { setPill("error", "Network not reachable"); setOffline(true); });
+window.addEventListener("online", () => { metricsFailures = 0; setOffline(false); });
+
 function render(m) {
   const live = m.live || {}, hw = m.hardware || {}, st = m.hardware_static || {}, eng = m.engine || {}, h = m.history || {};
   const last = (m.requests || [])[0];
   // the header pill. modelOp and a local load win over "N queued": with parallel requests, queued stays up through
   // ensure_loaded(), and metrics stay "unloaded" until the engine is READY. An image POST in that window is still a load.
+  // The engine's own model name is the idle tab title's other half (the page title says which model it is).
+  if (eng.model) modelName = eng.model;
   const localLoad = live.state === "unloaded" && (busy != null || imageBusy);
   if (modelOp === "load") {
     setPill("idle", tr("model.loading", "Loading…"));
@@ -1858,7 +1952,10 @@ async function start() {
     autosize();
   }
   loadHealth().then(loadMcp);
-  showTab(location.hash.slice(1) || "chat");
+  // A /ui/ typed by hand arrives with no #, and only the server knows which tab its config asks the page to open on
+  // ("landing"): the page carries that as a meta line.  A question in the address is asked on Chat.
+  const landingTag = document.querySelector('meta[name="strata-landing"]');
+  showTab(location.hash.slice(1) || (startQuestion || !landingTag ? "chat" : landingTag.content.slice(1)));
   if (startQuestion && tab === "chat") $("input").focus();
   poll();
   requestAnimationFrame(fitHeader);

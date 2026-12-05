@@ -553,6 +553,58 @@ class MockEngine:
             yield t
 
 
+LOG_STREAM_MAX_BYTES = 262144
+
+
+def engine_log_stream(log_path: str | None, after=None, max_bytes: int = LOG_STREAM_MAX_BYTES) -> dict:
+    """Read complete lines from the engine log for the web app's Log Stream tab.
+
+    With no `after`, or when the file has shrunk since the last read, it returns the latest complete tail. With
+    `after`, it returns only what appeared after that byte offset.  A line still being written is not returned:
+    the cursor stops at the end of the last complete line, so the next read picks it up whole.
+    """
+    def respond(cursor: int, lines: list[str], available: bool) -> dict:
+        return {"available": available, "file": Path(log_path).name if log_path else None,
+                "cursor": max(0, int(cursor)), "lines": lines}
+
+    if not log_path:
+        return respond(0, [], False)
+    try:
+        after = None if after is None else int(after)
+    except (TypeError, ValueError):
+        after = None
+    try:
+        max_bytes = max(1, int(max_bytes))
+    except (TypeError, ValueError):
+        max_bytes = LOG_STREAM_MAX_BYTES
+    try:
+        size = os.path.getsize(log_path)
+    except OSError:
+        return respond(after or 0, [], False)
+
+    use_cursor = after is not None and 0 <= after <= size
+    start = after if use_cursor else max(0, size - max_bytes)
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(start)
+            data = f.read(max_bytes)
+    except OSError:
+        return respond(start, [], False)
+
+    if not use_cursor and start > 0:              # a tail started mid-line: show complete lines only
+        cut = data.find(b"\n")
+        if cut >= 0:
+            data = data[cut + 1:]
+            start += cut + 1
+    cut = data.rfind(b"\n")
+    if cut < 0:
+        return respond(start, [], True)
+    data = data[:cut + 1]
+    lines = [line.rstrip() for line in data.decode("utf-8", "replace").splitlines()]
+    return respond(start + len(data), lines, True)
+
+
+
 START_RETRIES = max(0, int(os.environ.get("STRATA_START_RETRIES", "3") or 0))
 
 
@@ -3305,6 +3357,64 @@ class StrataEngine:
 IMAGE_URL_MAX = 32 << 20        # an image URL is read up to this (the web app attaches pictures of up to 20 MB)
 
 
+# the paths this server answers itself, so a chosen app path must not be one of them
+SERVED_PATHS = ("/web", "/fonts", "/v1", "/api", "/metrics", "/health", "/status", "/slots", "/models", "/props",
+                "/mcp", "/config", "/settings", "/unload", "/load", "/api-monitor")
+# the page and its own files, by first path segment: with an app path set these come only under it, which is what
+# leaves / free.  The API ("/v1" and the rest) is not one of them - a client's base URL never changes.
+APP_PATHS = ("", "web", "fonts", "api-monitor")
+
+
+def dashboard_of(value, what: str) -> str:
+    """The run config's "dashboard" (or --dashboard): the path the web page is served under, "" for the root.
+    It moves the page and the files the page loads for itself (its styles, script, icon file and font), which
+    leaves / for whatever the user runs in front of Strata; the API keeps answering at /v1, so no client of
+    Strata's API has to change anything.  Raises ValueError naming what is expected, like the config's other
+    checks, so a wrong path stops the start instead of leaving a server with no page to open."""
+    if value is None or value in ("", "/"):
+        return ""                                              # the default, as it has always been
+    if not isinstance(value, str) or not value.startswith("/"):
+        raise ValueError(f'{what}: expected a path beginning with "/", like "/ui" or "/strata/ui", not {value!r}')
+    parts = value.strip("/").split("/")
+    if len(value) > 60 or any(not p or not all(c.isalnum() or c in "-_" for c in p) for p in parts):
+        raise ValueError(f'{what}: expected names of letters, digits, "-" or "_" between slashes, not {value!r}')
+    if "/" + parts[0] in SERVED_PATHS:
+        raise ValueError(f'{what}: /{parts[0]} is one of the paths this server answers itself; choose another name')
+    return "/" + "/".join(parts)
+
+
+def landing_of(value, what: str) -> str:
+    """The run config's "landing" (or --landing): which tab the web page opens on - "chat" (the default),
+    "monitor" or "about", with or without the # the page puts in its own address.  Nothing is served
+    differently for it - the page reads the # itself (#viewTab) - only the address Strata prints and opens, and
+    the one it redirects to, carries it.  "" (or "chat") is the page opening where it always opened."""
+    if value is None:
+        return ""
+    name = value.strip().lstrip("#").strip().lower() if isinstance(value, str) else ""
+    if name in ("", "chat"):
+        return ""                                              # the default, as it has always been
+    if name not in ("monitor", "about"):
+        raise ValueError(f'{what}: expected "chat", "monitor" or "about", not {value!r}')
+    return "#" + name
+
+
+def landing_meta(landing: str) -> str:
+    """The one line the app page carries when the config names a landing tab.  A browser never sends a # to a
+    server, so a /ui/ typed by hand arrives without the # a redirect would have added; the page reads this line
+    instead and opens that tab itself (serve/web/app.js).  With no "landing" the line is empty and the page is
+    exactly what it has always been."""
+    return "" if not landing else f'<meta name="strata-landing" content="{landing}">\n'
+
+
+def page_title(body: bytes, model: str) -> bytes:
+    """The app page's tab title before its script knows anything: the model's full name (the run config's
+    "model_name"), so a tab left open says which model it is from the first moment.  From the page's first status
+    on its own script keeps the title and the status badge the same words (serve/web/app.js).  A page with no
+    <title> comes back unchanged."""
+    safe = str(model).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return re.sub(rb"<title>.*?</title>", lambda _: f"<title>{safe}</title>".encode(), body, count=1)
+
+
 def card_free_mib(index: int | None, amd: bool = False) -> int | None:
     """Free memory of one card in MiB, from the backend's reader (NVML, the amdgpu files; an integrated Intel GPU: what the system can still give
     it, #6448) through telemetry.free_vram_mib; None when it cannot be read (nothing is refused for that)."""
@@ -4631,6 +4741,10 @@ class Service:
         # "parallel" (the engine's batch slots): every running request's own status and rate window; self.status
         # then says busy while any runs and shows the newest one
         self.live_reqs: dict[int, tuple[dict, collections.deque]] = {}
+        # the path the web app is served under: "" for / as always, "/ui" for the run config's "dashboard"; and
+        # which tab the page opens on: "" for chat as always, "#monitor" for the config's "landing"
+        self.dashboard = ""
+        self.landing = ""
         # Privacy-safe correlation for terminal telemetry. No prompts, client identity or tool text is stored.
         self.terminal_requests: dict[str, dict] = {}
         self.terminal_events = collections.deque(maxlen=128)  # fixed-shape request transitions only
@@ -5815,6 +5929,10 @@ class Service:
                 "requests_kept": len(hist), "totals": totals, "hardware": tel["now"],
                 "hardware_static":
                 tel["static"], "history": tel["history"], "time": now}
+
+    def logs(self, after=None) -> dict:
+        """GET /logs: the engine log stream the web app's Log Stream tab reads."""
+        return engine_log_stream(getattr(self.engine, "log_path", None), after)
 
     def prometheus(self) -> str:
         """GET /metrics/prometheus: the totals and what is running in Prometheus' text format, under llama-server's
@@ -7830,7 +7948,7 @@ def make_handler(svc: Service):
         def _cors(self):
             """#321: CORS headers for an API path (/v1/*) and an origin the config lists in cors_origins - nothing
             otherwise, so a browser keeps every other page away from the API, /settings, /unload and the MCP tools."""
-            if not svc.cors_origins or not self.path.split("?")[0].startswith("/v1/"):
+            if not svc.cors_origins or not (self._route() or "").startswith("/v1/"):
                 return
             origin = (self.headers.get("Origin") or "").rstrip("/")
             if "*" in svc.cors_origins:
@@ -7901,6 +8019,44 @@ def make_handler(svc: Service):
             self._json(401, {"error": {"type": "authentication_error", "message": "missing or wrong API key"}})
             return False
 
+        def _route(self) -> str | None:
+            """The request's path for the routes below, with the app's own path (the config's "dashboard") taken off
+            the front - or None when that path has moved and this request is not under it.  Only the page and the
+            files it loads for itself (APP_PATHS) move: with `"dashboard": "/ui"` the page is at /ui/ and its styles,
+            script and font at /ui/web/*, which is what leaves / free.  The API does not move - /v1, /health,
+            /metrics and the rest answer where they always have, so no client's base URL changes.  The page is asked
+            for by relative URL (#82), so its own calls arrive under /ui too; they work at both spellings.  At the
+            default there is nothing to take off, and every path means what it always meant."""
+            raw = self.path.split("?")[0]
+            app = svc.dashboard
+            if app and raw == app:                   # /ui without the slash: the page is at /ui/, see below
+                return None
+            if app and raw.startswith(app + "/"):
+                return raw[len(app):].rstrip("/") or ""
+            if not app:
+                return raw.rstrip("/")
+            if raw.strip("/").split("/")[0] in APP_PATHS:
+                return None
+            return raw.rstrip("/")
+
+        def _not_our_app(self):
+            """The answer for a request under / once the app has moved under its own path.  Two of them are only a
+            spelling away from the page: /ui is the page at /ui/ - a browser needs the slash, or it would resolve
+            the page's relative URLs against / again - and / is where the page used to be, so a bookmark or an old
+            link to it is moved with a 301 to the app's path, keeping the ?q= that came with it, and adding the
+            # tab the config asks the page to open on (its "landing").  A POST to / stays as it was: it is aimed
+            at the API, and only /v1 and the rest answer there.  Neither are the page's own files asked for at
+            their old address - those are under the app's path now."""
+            raw, _, query = self.path.partition("?")
+            if self.command == "GET" and (raw == svc.dashboard or not raw.strip("/")):
+                self.send_response(301)
+                self.send_header("Location", svc.dashboard + "/" + ("?" + query if query else "") + svc.landing)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            else:
+                self._json(404, {"error": {"message": f"not found - Strata's web page is at {svc.dashboard}/ "
+                                                      "(its API answers at / as usual)"}})
+
         def _authorized_telemetry(self) -> bool:
             if not svc.api_key and not svc.telemetry_key:
                 return True
@@ -7913,7 +8069,10 @@ def make_handler(svc: Service):
             return False
 
         def do_GET(self):
-            path = self.path.split("?")[0].rstrip("/")
+            path = self._route()
+            if path is None:
+                self._not_our_app()
+                return
             if path.startswith("/v1/") and self._foreign_page(body=False):
                 return
             if path.startswith("/tool-media/"):
@@ -7969,10 +8128,12 @@ def make_handler(svc: Service):
                 self.wfile.write(body)
                 return
             if path.startswith("/web/"):
-                # the web app's own files (serve/web): styles, script, icon sprite - same origin, no CDN
+                # the web app's own files (serve/web): styles, script, icon sprite, and any picture it shows -
+                # same origin, no CDN.  Only these extensions are answered; what is in the file is not looked at.
                 name = path[len("/web/"):]
                 types = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-                         ".svg": "image/svg+xml"}
+                         ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                         ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
                 f = ROOT / "serve" / "web" / name
                 ext = os.path.splitext(name)[1]
                 if "/" in name or "\\" in name or ext not in types or not f.is_file():
@@ -8202,6 +8363,11 @@ def make_handler(svc: Service):
                         cfg = None
                     self._json(*expert_heat.view(cfg))
                 return
+            if path == "/logs":
+                if self._authorized():
+                    after = parse_qs(urlsplit(self.path).query).get("after", [None])[0]
+                    self._json(200, svc.logs(after))
+                return
             if path == "/settings":
                 if self._authorized():
                     self._json(200, {"shared": bool(svc.shared), "defaults": svc.shared})
@@ -8216,7 +8382,11 @@ def make_handler(svc: Service):
                     self._json(200, svc.mcp.status() if svc.mcp else {"servers": [], "tools": 0})
                 return
             if path == "" or (path == "/api-monitor" and svc.api_monitor):
+                # "" is the app's own path: / at the default, or /ui/ when the config says "dashboard": "/ui"
                 body = (ROOT / "serve" / "web" / ("monitor.html" if path else "index.html")).read_bytes()
+                if not path:                       # the app page carries the tab its config asks it to open on
+                    body = body.replace(b"</head>", (landing_meta(svc.landing) + "</head>").encode(), 1)
+                    body = page_title(body, svc.model)      # the tab names this model, before its script runs
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 if not path:
@@ -8339,7 +8509,10 @@ def make_handler(svc: Service):
         def _post(self):
             if not self._authorized():
                 return
-            path = self.path.split("?")[0].rstrip("/")   # issue #55: Claude Code posts /v1/messages?beta=true
+            path = self._route()                        # issue #55: Claude Code posts /v1/messages?beta=true
+            if path is None:
+                self._not_our_app()
+                return
             path = V1_V1_ALIASES.get(path, path)         # an Anthropic client given ".../v1" as its base posts /v1/v1/messages
             if (path.startswith("/v1/") or path == "/completion") and self._foreign_page():
                 return
@@ -9921,6 +10094,13 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
     ap.add_argument("--strict-model", action="store_true",
                     help="reject requests whose 'model' is not the loaded model or an alias "
                          "(also \"strict_model\": true in the config or $STRATA_STRICT_MODEL=1)")
+    ap.add_argument("--dashboard", metavar="PATH", default=None,
+                    help="serve the web page and its own files under this path instead of /, e.g. --dashboard /ui "
+                         "puts them at /ui/ and /ui/web/* and leaves / for your own pages; the API stays at /v1 "
+                                                  "either way (also \"dashboard\" in the config; default: /)")
+    ap.add_argument("--landing", default=None, metavar="TAB",
+                    help="open the web page on this tab: chat (the default), monitor or about - the page's own "
+                         "address at /ui/#monitor rather than /ui/ (also \"landing\" in the config)")
     ap.add_argument("--idle-unload", type=float, default=None, metavar="SECONDS",
                     help="unload the model after this many seconds without requests, so other programs (games, other "
                          "model servers) can use the VRAM; the next request loads it again (also \"idle_unload_s\" "
@@ -10029,6 +10209,14 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
             ap.error("--split-serve takes two card numbers: PREFILL,DECODE (for example 0,1)")
         cfg["split_serve"] = {**(cfg.get("split_serve") if isinstance(cfg.get("split_serve"), dict) else {}),
                               "prefill_gpu": int(pair[0]), "decode_gpu": int(pair[1])}
+    # the page's own path ("dashboard") and the tab it opens on ("landing"): checked here, like the config's other
+    # values, so a wrong one stops the start with the name of what is expected instead of leaving no page to open
+    try:
+        dashboard = dashboard_of(a.dashboard or cfg.get("dashboard"), '--dashboard / the config\'s "dashboard"')
+        landing = landing_of(a.landing if a.landing is not None else cfg.get("landing"),
+                             '--landing / the config\'s "landing"')
+    except ValueError as e:
+        ap.error(str(e))
     if a.gpu is not None:
         cfg["gpu"] = int(a.gpu) if a.gpu.strip().isdigit() else a.gpu
     a.host = a.host or cfg.get("host") or "127.0.0.1"   # issue #26: the run scripts pass no --host, the config can
@@ -10473,23 +10661,28 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
               f"chat: {', '.join(hub.servers)}", flush=True)
         hub.start()
         atexit.register(hub.close)                      # the servers Strata started end with it
+    svc.dashboard = dashboard                          # where the web page is: "" = /, "/ui" = the run config's
+    svc.landing = landing                              # which tab it opens on: "" = chat, "#monitor", "#about"
     httpd = serve(svc, host=a.host, port=a.port)
     bound_port = httpd.server_address[1]               # --port 0: report the port the OS actually assigned
     svc.start_idle_unload()
     svc.start_vision_idle()
     here = "[::1]" if a.host == "::" else "127.0.0.1" if a.host in ("0.0.0.0", "") else f"[{a.host}]" if ":" in a.host else a.host
+    page = f"http://{here}:{bound_port}{dashboard or ''}/{landing}"
     print(f"ready: http://{here}:{bound_port}/v1  (OpenAI: /v1/chat/completions, Anthropic: /v1/messages, "
           f"context {engine.max_context} tokens{', images on' if svc.has_vision() else ''}"
           f"{', API key required' if svc.api_key else ''})", flush=True)
-    print(f"       open http://{here}:{bound_port}/ in a browser to chat; close this window to stop the model", flush=True)
+    print(f"       open {page} in a browser to chat; close this window to stop the model", flush=True)
     if a.host not in ("127.0.0.1", "localhost", "::1"):
         # issue #26: reachable from other devices - say at which address, and what can still block it
         ips = [f"[{a.host}]"] if ":" in a.host and a.host != "::" else [] if a.host == "::" else lan_addresses()
         for ip in ips:
-            print(f"       from other devices: http://{ip}:{bound_port}/   (API: http://{ip}:{bound_port}/v1)", flush=True)
+            print(f"       from other devices: http://{ip}:{bound_port}{dashboard or ''}/{landing}   "
+                  f"(API: http://{ip}:{bound_port}/v1)", flush=True)
         if not ips:
             address = "[<this PC's IPv6 address>]" if a.host == "::" else "<this PC's IP address>"
-            print(f"       from other devices: http://{address}:{bound_port}/", flush=True)
+            print(f"       from other devices: http://{address}:{bound_port}{dashboard or ''}/{landing}   "
+                  f"(API: http://{address}:{bound_port}/v1)", flush=True)
         if not svc.api_key:
             print("       WARNING: " + open_server_warning(bound_port, tools=svc.mcp is not None),
                   flush=True)
@@ -10502,8 +10695,7 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
         import webbrowser                                  # run-<model>.bat still passes --open)
         # on its own thread: webbrowser.open waits for the browser launcher, which on Linux can run for as long as
         # the browser does, and the main thread must be free to take Ctrl+C and SIGTERM (#1872)
-        threading.Thread(target=webbrowser.open, daemon=True, name="strata-open-browser",
-                         args=(f"http://{here}:{bound_port}/",)).start()
+        threading.Thread(target=webbrowser.open, daemon=True, name="strata-open-browser", args=(page,)).start()
     if ready_path is not None or event_sink is not None:
         ready_host = f"[{here}]" if ":" in here and not here.startswith("[") else here
         record = {"schema_version": 1, "instance_id": svc.instance_id, "pid": os.getpid(),
