@@ -15,7 +15,7 @@ logs/
 __pycache__/
 .pytest_cache/
 *.pyc
-
+third_party
 # plan v0.3 P1 (repository hygiene, review E1): profiler captures and large diagnostic dumps stay out of git.
 *.nsys-rep
 
@@ -24,7 +24,7 @@ __pycache__/
 *.npz
 *.occ1
 td.log
-
+.gener
 # created by terminal/setup.py on the user's machine
 /terminal/.venv/
 /.venv/
