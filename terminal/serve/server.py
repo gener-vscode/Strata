@@ -3352,6 +3352,7 @@ class Vision:
         # processor instead of ending the launch (owner, 2026-11-10); the person's image limit stays
         cpu = vision_reader.cpu_fallback(cfg, same_program=True)
         self.fallback = (self.reader_args(cpu), log, env) if cpu else None
+        self.allow_fallback = cfg.get("fallback") is not False       # "fallback": false in the vision section: the start fails when the GPU reader does not start, instead of reading on the CPU
         self.gpu_spawn, self.cpu_spawn = self.spawn, self.fallback   # an on-demand reader tries the GPU one again at every start
         self.on_cpu = False                             # the CPU reader is what runs (the GPU one did not start, or there was no room)
         self.cpu_only = not cfg.get("gpu")              # a CPU reader by choice: an on-demand start asks the expert cache for nothing
@@ -3428,13 +3429,16 @@ class Vision:
     def _start(self):
         """Start the reader.  When a GPU reader that has a CPU reader to fall back on does not start (the GPU runtime does not
         load, the card is not in its build, the card is busy), the CPU reader is started instead, for good, with one log line
-        and no question."""
+        and no question.  The vision section's "fallback": false ends the start instead, with the reason."""
         try:
             self._start_gpu_reader()
         except (RuntimeError, OSError) as e:
             fallback = getattr(self, "fallback", None)
             if fallback is None:
                 raise
+            if not getattr(self, "allow_fallback", True):
+                why = " ".join(str(e).split())[:240]
+                raise RuntimeError(f"the GPU picture reader did not start ({why}); the vision section says \"fallback\": false, so the start fails instead of reading on the CPU") from e
             why = " ".join(str(e).split())[:240]
             again = " until it is idle" if getattr(self, "elastic", False) else ""
             self.cpu_note = self.no_room_note(e.room) if isinstance(e, VisionNoRoom) else self.not_started_note()
@@ -3491,8 +3495,8 @@ class Vision:
         return amd, (env if env is not None else os.environ).get("HIP_VISIBLE_DEVICES" if amd else "CUDA_VISIBLE_DEVICES")
 
     def use_cpu(self) -> bool:
-        """The next start is the CPU reader's (the card has no room for the GPU one): False when there is no CPU reader to use."""
-        if self.fallback is None:
+        """The next start is the CPU reader's (the card has no room for the GPU one): False when there is no CPU reader to use, or the vision section says "fallback": false."""
+        if self.fallback is None or not getattr(self, "allow_fallback", True):
             return False
         self.spawn, self.fallback, self.on_cpu = self.fallback, None, True
         return True

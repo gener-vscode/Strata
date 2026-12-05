@@ -11549,6 +11549,10 @@ def install_qwen4_gguf(a, family, fam, gpu, hip, amd, cuda_tk, port, adopted, *,
     if mmproj is not None and not reader.is_file():
         warn(f"the picture reader program ({VEXE}) is not in the engine package yet: pictures are off for now")
         mmproj = None
+    vr = None
+    if mmproj is not None and backend == "hip":                 # AMD: the folder's GPU reader (strata-vision-hip) when it is there and the card is in its build, else the CPU one
+        asked = str(getattr(a, "vision", None) or "").lower()
+        _word, vr = hip_reader(eng, asked if asked in ("gpu", "cpu") else "yes", gpu or {})
     spec_k = qwen4_fit.mtp_spec_k((gpu or {}).get("name"))                  # K = 3 on every card (Q4-SMALL's matrix), a per-card override in qwen4_fit.MTP_SPEC_BY_CARD
     args = qwen4_family.gguf_engine_args(trunk, shard2, pack=pack, profile=profile, vision=mmproj, loop=loop_path, ctx=ctx, kv=kv, vram_gb=None if unified else vram_gib, ram_gb=ram_gib, unified=unified, backend=backend)         # the MTP runtime is a config key, turned into --mtp <rt> --spec 4 --spec-min-p 0.5 (in place of --spec 2) at the start
     cfg = {"exe": engine_exe(eng), "args": args, "cwd": str(ROOT), "tokenizer": str(tokdir), "model_name": qwen4_family.model_key(model), "arch": fam["arch"],
@@ -11559,9 +11563,15 @@ def install_qwen4_gguf(a, family, fam, gpu, hip, amd, cuda_tk, port, adopted, *,
     if loop_path is not None:
         cfg[qwen4_family.LOOP_CONFIG_KEY] = str(loop_path)
         cfg[qwen4_family.LOOP_DIRECT_CONFIG_KEY] = True                    # the server bypasses the Loop for Effort Off itself (never an engine flag)
-    if mmproj is not None:                                              # pictures: strata-vision reads the mmproj on the CPU, the server adds --vision (docs/QWEN4_35B.md section 10)
-        cfg["vision"] = {"exe": str(reader), "mmproj": str(mmproj), "model": str(trunk), "gpu": False, "max_tokens": vision_tokens(getattr(a, "vision_tokens", None), "cpu", None),
-                         "threads": vision_threads()}
+    if mmproj is not None:                                              # pictures: the engine folder's reader reads the mmproj (the GPU one on AMD when the folder has it and the card is in its build), the server adds --vision (docs/QWEN4_35B.md section 10)
+        mode = vr.mode if vr is not None else "cpu"
+        cfg["vision"] = {"exe": str(reader), "mmproj": str(mmproj), "model": str(trunk), "gpu": mode == "gpu",
+                         "max_tokens": vision_tokens(getattr(a, "vision_tokens", None), mode, None)}
+        if mode == "cpu":
+            cfg["vision"]["threads"] = vision_threads()
+        if vr is not None:
+            from strata_control import vision_reader as VR
+            cfg["vision"] = VR.vision_section(vr, cfg["vision"])
     if mtp_rt is not None:
         cfg[qwen4_family.MTP_CONFIG_KEY] = str(mtp_rt)
         cfg[qwen4_family.MTP_MODE_KEY] = "on" if mtp_mode == "on" else "auto"

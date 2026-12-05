@@ -479,13 +479,18 @@ class GgufBuild(unittest.TestCase):
             vram = kw.pop("vram_gb", 24.0)
             ram = kw.pop("ram", 64)
             model = kw.pop("model", "UD-Q4_K_XL")
+            hip = kw.pop("hip", False)
+            gpu_arch = kw.pop("gpu_arch", "86")
             written, says, ran, downloaded = {}, [], [], []
-            gpu = {"index": 0, "name": "Test card", "vram_gb": vram, "count": 1, "arch": "86"}
+            gpu = {"index": 0, "name": "Test card", "vram_gb": vram, "count": 1, "arch": gpu_arch}
             a = ns(model=model, context=65536, models_dir=str(root / "models"), rope_scaling=None, rope_scale=None, kv=kw.pop("kv", None), resident_budget_gib=None, low_ram=None,
                    backend=None, gpu=None, host=None, api_key=None, browser=None, no_start=True, **kw)
             eng = root / "engine"
             eng.mkdir()
             (eng / setup.VEXE).write_bytes(b"vision")           # the picture reader program of the engine package
+            if hip:
+                (eng / setup.HVEXE).write_bytes(b"vision-hip")  # AMD: the GPU picture reader beside it
+                (eng / "BUILD.json").write_text('{"vision_archs": ["gfx1100", "gfx1101", "gfx1102"]}', encoding="utf-8")
 
             def fake_download(url, dst, what=None):
                 downloaded.append(url)
@@ -524,7 +529,7 @@ class GgufBuild(unittest.TestCase):
                     mock.patch.dict(qwen4_family.GGUF_QUANTS[model], quant_row), qwen4_switch(False):
                 if source:
                     os.environ[qwen4_family.SOURCE_ENV] = "https://example.invalid/x"
-                rc = setup.install_qwen4(a, "qwen4-35b-a3b", gpu, False, [], None, False, 8080, ram, None)
+                rc = setup.install_qwen4(a, "qwen4-35b-a3b", gpu, hip, [], None, False, 8080, ram, None)
             return rc, written, says, ran, downloaded, root
 
     def test_the_family_lists_six_builds_and_the_rule_never_recommends_an_unsloth_quant(self):
@@ -563,6 +568,28 @@ class GgufBuild(unittest.TestCase):
         self.assertFalse(any("mtp-Qwen4-35B-A3B-Q8_0" in u for u in downloaded), downloaded)
         self.assertTrue(all(u.startswith(f"https://huggingface.co/{qwen4_family.GGUF_REPO}/resolve/") for u in downloaded), downloaded)
         self.assertTrue(any("no pinned size or SHA-256" in s for s in says), says)     # nothing is verified by hash yet: said plainly
+
+    def test_amd_pictures_use_the_gpu_reader_with_the_cpu_one_behind_it(self):
+        """The q4_lite GGUF path used to write the CPU reader (strata-vision) with gpu false whatever the card: on AMD the folder's
+        GPU reader (strata-vision-hip) runs when it is there and the card is in its build, the CPU reader behind it (cpu_exe)."""
+        rc, w, says, ran, downloaded, root = self.run_install(hip=True, gpu_arch="gfx1100")
+        self.assertEqual(rc, 0)
+        v = w["cfg"]["vision"]
+        self.assertTrue(v["gpu"])
+        self.assertEqual(Path(v["exe"]).name, setup.HVEXE)
+        self.assertEqual(Path(v["cpu_exe"]).name, setup.VEXE)
+        self.assertNotIn("threads", v)                                              # the GPU reader does not take a thread count
+        self.assertEqual(v["max_tokens"], setup.vision_tokens(None, "gpu", None))
+
+    def test_amd_a_card_outside_the_readers_build_stays_on_the_cpu_reader(self):
+        rc, w, says, ran, downloaded, root = self.run_install(hip=True, gpu_arch="gfx1151")
+        self.assertEqual(rc, 0)
+        v = w["cfg"]["vision"]
+        self.assertFalse(v["gpu"])
+        self.assertEqual(Path(v["exe"]).name, setup.VEXE)
+        self.assertNotIn("cpu_exe", v)
+        self.assertIn("threads", v)
+        self.assertTrue(any(s.startswith("warn") and "gfx1151" in s for s in says), says)
 
     def test_each_quant_installs_with_the_same_flow_and_its_own_files(self):
         for quant in ("UD-IQ4_XS", "UD-IQ3_XXS"):

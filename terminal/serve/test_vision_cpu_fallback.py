@@ -55,6 +55,10 @@ class Construction(unittest.TestCase):
         v = self.make(exe="/engine/strata-vision-hip", cpu_exe="/engine/strata-vision")
         self.assertTrue(v.fallback[0][0].endswith("strata-vision"))
 
+    def test_fallback_false_in_the_vision_section_is_read(self):
+        self.assertTrue(self.make().allow_fallback)                                                  # the default keeps the fallback (owner, 2026-11-10)
+        self.assertFalse(self.make(fallback=False).allow_fallback)
+
 
 class Fallback(unittest.TestCase):
     def setUp(self):
@@ -197,6 +201,16 @@ class Fallback(unittest.TestCase):
         v.close = lambda: None
         v.unload()
         self.assertIsNone(v.cpu_note)
+
+    def test_fallback_false_ends_the_start_instead_of_reading_on_the_cpu(self):
+        v = self.vision(self.OOM, self.READY)
+        v.allow_fallback = False
+        error, said = self.start(v)
+        self.assertIsNotNone(error)
+        self.assertIn("the GPU picture reader did not start", str(error))
+        self.assertIn('"fallback": false', str(error))
+        self.assertFalse(v.on_cpu)                                                                    # it never switched to the CPU reader
+        self.assertNotIn("pictures are read on the CPU", said)
 
 
 class ShownInTheSummary(unittest.TestCase):
