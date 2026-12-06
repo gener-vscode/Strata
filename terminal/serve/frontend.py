@@ -2580,7 +2580,13 @@ class OutputParser:
                         # A value that opens like JSON leaves the stream as it is written.  One that
                         # does not (a bare path for a tool whose schema names no types) still goes
                         # out whole once complete, exactly as before.
-                        self.sraw = _RawValue() if head[0] in "{[" else "whole"
+                        self.sraw = _RawValue() if (head[0] in "{[" and self.sraw_pname is not None) else "whole"
+                        if isinstance(self.sraw, _RawValue):
+                            # The name goes out before its pieces: the stream is the arguments
+                            # themselves, and `[{"path"...` without `"items":` parses to no call at all.
+                            args(("" if self.sfirst else ",") + json.dumps(self.sraw_pname, ensure_ascii=False) + ":")
+                            self.sfirst = False
+                            self.sset.add(self.sraw_pname)
                         continue
                     if not isinstance(self.sraw, _RawValue):
                         return out                  # not JSON: wait for it to be whole, as before
@@ -2592,9 +2598,9 @@ class OutputParser:
                     return out                # behind and loses the tail, leaving the pieces short
                 if isinstance(self.sraw, _RawValue):
                     # Most of it left the stream already: send only the tail that had not gone out.
-                    n, piece = self.sraw.piece(rest[:end], final=True)
+                    _, piece = self.sraw.piece(rest[:end], final=True)
                     args(piece)
-                    self.sp += end - n + len(PARAM_END)
+                    self.sp += end + close_len(rest, end, self.scloser)
                     self.ss = "between"
                     continue
                 value = rest[:end]
@@ -2639,9 +2645,14 @@ class OutputParser:
         held = self.sheld
         if self.recover and self.sfirst and unwrap_arguments(held, self.sdeclared):   # #5804: a lone `<parameter=arguments>` object is the call's arguments
             held = held["arguments"]
+        if tail:                                  # a cut string's closing quote goes out before the held values
+            out.append(Event("tool_args", tail, call=self.scall))
+            tail = ""
         for k, v in held.items():               # #5493: the non-string parameters, each once, the later write
-            tail += ("" if self.sfirst else ",") + json.dumps(k) + ":" + json.dumps(v, ensure_ascii=False)
-            self.sfirst = False
+            out.append(Event("tool_args",       # wins.  The name and its value leave as separate pieces, so
+                ("" if self.sfirst else ",") + json.dumps(k) + ":", call=self.scall))  # a held value arrives
+            self.sfirst = False                  # in one piece of its own, exactly as a streamed one does
+            out.append(Event("tool_args", json.dumps(v, ensure_ascii=False), call=self.scall))
         self.sheld = {}
         tail += "}"
         out.append(Event("tool_args", tail, call=self.scall))
