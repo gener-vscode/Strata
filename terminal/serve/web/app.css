@@ -312,8 +312,92 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
   .st-composer__bar { flex-wrap: wrap; }
   .tool-call__pre, .st-code pre, .table-wrap { max-width: 100%; }
 }
+/* The merged GPU tile is in the DOM at every width; only 560px and below shows it (and hides the three it
+   replaces). Built by app.js buildTiles, written beside the tiles it duplicates. */
+.tile-gpu {
+  display: none;
+}
+
+/* The model state is one badge on a plain line now: no card, no row of legend pills to read first. */
+.state-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--st-s-2);
+}
+
+.state-line__row {
+  display: flex;
+  align-items: center;
+  gap: var(--st-s-2);
+  flex-wrap: wrap;
+}
+
+#state-label[data-state="reading"] {
+  color: #60a5fa;
+  border-color: #60a5fa;
+}
+
+#state-label[data-state="generating"] {
+  color: #34d399;
+  border-color: #34d399;
+}
+
+#state-label[data-state="queued"] {
+  color: #fbbf24;
+  border-color: #fbbf24;
+}
+
+#state-label[data-state="error"] {
+  color: #f87171;
+  border-color: #f87171;
+}
+
+#state-label[data-state="unloaded"] {
+  color: #9ca3af;
+  border-color: #9ca3af;
+}
+
 @media (max-width: 560px) {
-  .metrics { grid-template-columns: minmax(0, 1fr); }
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* the merged GPU tile replaces the separate load / power / temp tiles below this line */
+  .metrics [data-tile="gpu"],
+  .metrics [data-tile="power"],
+  .metrics [data-tile="temp"] {
+    display: none;
+  }
+
+  .metrics .tile-gpu {
+    display: block;
+  }
+
+  /* the request table on its side: one row per figure, one column per request (app.js renders it) */
+  #req-wrap thead {
+    display: none;
+  }
+
+  #req-body th[scope="row"] {
+    position: sticky;
+    left: 0;
+    background: var(--st-surface-1, #111827);
+    text-align: left;
+    font-weight: 600;
+  }
+
+  #req-body td.req-time.is-error {
+    color: #f87171;
+  }
+
+  #req-body td.req-time.is-queued {
+    color: #fbbf24;
+  }
+
+  #req-body td.hover,
+  #req-body th.hover {
+    background: rgb(255 255 255 / 0.06);
+  }
 
   /* The page's own edge and the space between two cards are now the same 8px. They used to be two halves of
      different desktop figures, which made the space above the first card read smaller than the space between
