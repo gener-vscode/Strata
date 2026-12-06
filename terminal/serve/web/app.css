@@ -112,7 +112,11 @@ main { flex: 1; min-height: 0; display: flex; }
 .badges .st-badge.on { opacity: 1; }
 .state-card__row { display: flex; justify-content: space-between; gap: var(--st-s-4); font-size: var(--st-fs-sm);
                    font-weight: var(--st-fw-medium); font-variant-numeric: tabular-nums; }
-.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--st-s-4); }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--st-s-6);
+}
 .metric-card { padding: var(--st-s-4) var(--st-s-5); }
 .model-card__name { font-size: var(--st-fs-md); font-weight: var(--st-fw-bold); line-height: 1.3; overflow-wrap: anywhere; }
 .model-card__facts { display: grid; grid-template-columns: auto 1fr; gap: 3px var(--st-s-3); font-size: var(--st-fs-xs);
@@ -132,8 +136,23 @@ main { flex: 1; min-height: 0; display: flex; }
 .st-metric__spark .speed-prefill { color: color-mix(in srgb, var(--st-accent) 65%, black); }
 .st-metric__spark[data-tone="warn"] { color: var(--st-warn); }
 .st-metric__spark[data-tone="info"] { color: var(--st-info); }
-.monitor-row { display: grid; grid-template-columns: minmax(min(260px, 100%), 1fr) minmax(0, 2.4fr); gap: var(--st-s-4); }
-.ctx-card { display: flex; flex-direction: column; gap: var(--st-s-2); }
+.monitor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--st-s-6);
+}
+.ctx-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--st-s-2);
+}
+
+.ctx-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--st-s-2);
+}
 .ctx-gauge { position: relative; width: 150px; max-width: 100%; aspect-ratio: 1; height: auto; margin: var(--st-s-2) auto var(--st-s-3); }
 .ctx-gauge .st-gauge { width: 100%; height: 100%; }
 .ctx-gauge .st-gauge__fill { transition: stroke-dasharray 400ms var(--st-ease), stroke-dashoffset 400ms var(--st-ease); }
@@ -360,6 +379,7 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
 @media (max-width: 560px) {
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--st-s-2);
   }
 
   /* the merged GPU tile replaces the separate load / power / temp tiles below this line */

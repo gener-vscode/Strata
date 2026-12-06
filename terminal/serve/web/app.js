@@ -210,7 +210,6 @@ const METRICS = [
     key: "gpu", label: "GPU load", icon: "gpu", unit: "%", series: "gpu_util", max: 100,
     hint: "Share of the time the GPU had work to do. It does not say how much of its compute is in use."
   },
-  { key: "vram", label: "VRAM", icon: "layers", unit: "GB", series: "gpu_mem_used" },
   { key: "temp", label: "GPU temp", icon: "thermometer", unit: "°C", series: "gpu_temp", tone: "warn" },
   { key: "power", label: "Power", icon: "bolt", unit: "W", series: "gpu_power" },
   { key: "cpu", label: "CPU", icon: "cpu", unit: "%", series: "cpu", max: 100 },
@@ -731,12 +730,13 @@ function requestCells(r, narrow = false) {
   const t = new Date(r.time * 1000).toLocaleTimeString([], narrow ? { hour: "2-digit", minute: "2-digit" }
     : { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const proj = r.projection == null ? "" : ` <span class="st-badge${r.projection ? " st-badge--reading" : ""}" title="experimental speed projection ${r.projection ? "on" : "off"}">${r.projection ? "ESP" : "stock"}</span>`;
-  const hit = r.hit_rate == null ? "–" : `${(r.hit_rate * 100).toFixed(1)}%` +
-    (r.pcie_share ? ` <span class="muted" title="routed experts the GPU read over PCIe (--pcie-frac) or another GPU computed">+${(r.pcie_share * 100).toFixed(1)}% PCIe</span>` : "");
+  // The PCIe share is folded into the hit rate now: 90.4% plus 0.1% PCIe reads as one figure, 90.5%, with no
+  // second column to explain it. A request with neither stays "–".
+  const hit = r.hit_rate == null ? "–" : `${((r.hit_rate + (r.pcie_share || 0)) * 100).toFixed(1)}%`;
   const fresh = r.prompt_tokens == null ? null : Math.max(0, r.prompt_tokens - (r.reused || 0));
   const prefillRate = fresh > 0 && r.prompt_ms > 0 ? fresh / (r.prompt_ms / 1000) : null;
   // The order below is the header's order (index.html).
-  return [[esc(t), narrow ? `req-time${tone}` : ""],
+  return [[esc(t), narrow ? `num req-time${tone}` : ""],
   [`<span class="st-badge ${cls}">${esc(text)}</span>${proj}`, ""],
   [narrow ? kfmt(r.prompt_tokens) : fmt(r.prompt_tokens), "num"],
   [narrow ? kfmt(r.reused) : fmt(r.reused), "num"],
@@ -857,10 +857,6 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   setMetric("gpu", hw.gpu_util == null ? null : fmt(hw.gpu_util), "%",
     multi ? per((g) => (g.util == null ? "–" : `${fmt(g.util)}%`)) : st.gpu_name ? `${st.gpu_name}${link ? ` (${link})` : ""}` : (st.gpu_note ? "not available" : ""));
   spark("sp-gpu", h.gpu_util, 100);
-  setMetric("vram", hw.gpu_mem_used == null ? null : gb(hw.gpu_mem_used), hw.gpu_mem_total ? `/ ${gb(hw.gpu_mem_total, 0)} GB` : "GB",
-            multi ? per((g) => (g.mem_used == null ? "–" : `${gb(g.mem_used)} GB`))
-                  : eng.expert_slots ? `${fmt(eng.expert_slots)} experts cached` : (st.gpu_note ? "not available on Windows AMD yet" : ""));
-  spark("sp-vram", h.gpu_mem_used, hw.gpu_mem_total);
   // #5457: a card the server cannot read (a Mac has no temperature or power without root and no PCIe link; a Windows AMD card)
   // says so, with the server's own reason, whether or not the GPU has a name
   const unread = (v) => v == null && !multi && !!st.gpu_note;
@@ -904,6 +900,13 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   $("ctx-title").title = eng.model || "";
   const cacheBytes = (eng.expert_cache_mib || 0) * 1048576;
   $("slots-text").textContent = eng.expert_slots ? `${fmt(eng.expert_slots)} · ${gb(cacheBytes)} GB` : "–";
+  // VRAM is a bar in this card now, above the System RAM bar, not a tile of its own.
+  $("vram-text").textContent = hw.gpu_mem_used == null ? "–" :
+    `${gb(hw.gpu_mem_used)}${hw.gpu_mem_total ? ` / ${gb(hw.gpu_mem_total, 0)}` : ""} GB`;
+  if (multi) $("vram-progress").title = per((g) => (g.mem_used == null ? "–" : `${gb(g.mem_used)} GB`));
+  const vramPct = hw.gpu_mem_total && hw.gpu_mem_used != null ? (100 * hw.gpu_mem_used) / hw.gpu_mem_total : 0;
+  $("vram-bar").style.width = `${Math.min(100, vramPct)}%`;
+  if (vramPct > 92) $("vram-progress").dataset.tone = "danger"; else delete $("vram-progress").dataset.tone;
 
   $("ram-text").textContent = hw.ram_total ? `${gb(hw.ram_used)} / ${gb(hw.ram_total, 0)} GB` : "–";
   const ramPct = hw.ram_total ? (100 * hw.ram_used) / hw.ram_total : 0;
