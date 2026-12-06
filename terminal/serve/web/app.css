@@ -364,8 +364,10 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
   border-radius: 50%;
   display: inline-grid;
   place-items: center;
-  flex: none;
-}
+    flex: 0 0 auto;
+    min-width: 0;
+    aspect-ratio: 1 / 1;
+  }
 
 .eject-btn .st-icon {
   width: 14px;
