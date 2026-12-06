@@ -365,7 +365,10 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
   display: inline-grid;
   place-items: center;
     flex: 0 0 auto;
-    min-width: 0;
+  min-width: 0;
+    /* The narrow-screen touch-target block holds .st-btn at min-height 40px; this control is one icon, so the
+       box is pinned or the circle comes out tall. */
+    min-height: 0;
     aspect-ratio: 1 / 1;
   }
 
