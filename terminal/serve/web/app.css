@@ -130,7 +130,14 @@ main { flex: 1; min-height: 0; display: flex; }
 .st-metric__spark { display: block; overflow: visible; }
 .speed-values { display: flex; justify-content: space-between; gap: var(--st-s-3); }
 .speed-values > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.speed-values > div:last-child { text-align: right; }
+.speed-values>div:last-child {
+  text-align: right;
+}
+
+/* The stale side of a now/last pair reads dimmer while the other is live. */
+.speed-values>div.is-dim {
+  opacity: 0.55;
+}
 .speed-values .st-metric__value { font-size: clamp(20px, 2.2vw, var(--st-fs-stat)); }
 .speed-range { margin-top: -6px; }                      /* the min and max belong under their number, not in a third row of their own */
 /* The second curve of an overlapping pair reads in blue, in both the Speed and the System tile. */

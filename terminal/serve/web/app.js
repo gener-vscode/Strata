@@ -228,9 +228,9 @@ function buildTiles(order) {
   <div class="st-card metric-card" data-tile="${k}"><div class="st-metric">
     <span class="st-metric__label" id="ml-${m.key}"${m.hint ? ` title="${esc(m.hint)}"` : ""}>${icon(m.icon, "st-icon st-icon--sm")}${esc(m.label)}</span>
     ${m.key === "speed" ? `<div class="speed-values">
-      <div><span class="st-metric__value" id="mv-speed">-</span></div>
-      <div class="speed-prefill"><span class="st-metric__value" id="mv-prefill">-</span></div>
-        </div>` : m.key === "system" ? `<div class="speed-values">
+      <div id="col-speed"><span class="st-metric__value" id="mv-speed">-</span><span class="st-metric__sub" id="sl-speed"></span></div>
+      <div class="speed-prefill" id="col-prefill"><span class="st-metric__value" id="mv-prefill">-</span><span class="st-metric__sub" id="sl-prefill"></span></div>
+    </div>` : m.key === "system" ? `<div class="speed-values">
       <div><span class="st-metric__value" id="mv-syscpu">-</span><span class="st-metric__sub" id="ms-syscpu"></span></div>
       <div class="speed-prefill"><span class="st-metric__value" id="mv-sysdisk">-</span><span class="st-metric__sub" id="ms-sysdisk"></span></div>
     </div>` : `<span class="st-metric__value" id="mv-${m.key}">–</span>
@@ -864,6 +864,14 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   const prefill = live.state === "reading" || live.state === "generating" ? live.prefill_tok_s_mean
     : last && last.prompt_ms > 0 ? Math.max(0, last.prompt_tokens - (last.reused || 0)) / (last.prompt_ms / 1000) : null;
   setMetric("prefill", prefill == null ? null : fmt(prefill), "", "");
+  // Under each figure, whether it is the live number or the last completed request's; when only one side is
+  // live, the stale side reads dimmer.
+  const nowDecode = live.state === "generating";
+  const nowPrefill = live.state === "reading" || live.state === "generating";
+  $("sl-speed").textContent = nowDecode ? "now" : "last";
+  $("sl-prefill").textContent = nowPrefill ? "now" : "last";
+  $("col-speed").classList.toggle("is-dim", nowDecode !== nowPrefill && !nowDecode);
+  $("col-prefill").classList.toggle("is-dim", nowDecode !== nowPrefill && !nowPrefill);
   $("st-avg-decode").textContent = avgDecode == null ? "–" : fmt(avgDecode, 1);
   $("st-avg-prefill").textContent = avgPrefill == null ? "–" : fmt(avgPrefill);
   if (speedWinSince !== (totals && totals.since)) { speedWin = new Map(); speedWinSince = totals && totals.since; pullSpeedWindow(); }
