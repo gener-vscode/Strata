@@ -252,6 +252,12 @@ function buildTiles(order) {
       <div><span class="st-metric__value" id="st-avg-decode">–</span><span class="st-metric__sub" id="st-range-decode"></span></div>
       <div class="speed-prefill"><span class="st-metric__value" id="st-avg-prefill">–</span><span class="st-metric__sub" id="st-range-prefill"></span></div>
     </div>
+    <svg class="st-metric__spark" id="sp-stats" viewBox="0 0 100 32" preserveAspectRatio="none">
+      <path class="area" fill="currentColor" opacity=".12"/><path class="line" fill="none" stroke="currentColor"
+      stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      <g id="sp-stats-prefill" class="speed-prefill"><path class="area" fill="currentColor" opacity=".12"/>
+      <path class="line" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"
+      stroke-linecap="round" vector-effect="non-scaling-stroke"/></g></svg>
   </div></div>`);
   // 560px and below GPU load and Power read better in one tile of the Speed tile's shape, and GPU temp is dropped
   // (app.css). Built here and hidden by CSS above that line, so the two figures are written the same way at any width.
@@ -868,6 +874,10 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   const hist = [...speedWin.values()].sort((a, b) => a.time - b.time);
   spark("sp-speed", hist.map((r) => r.decode_tok_s));
   spark("sp-prefill", hist.map(prefillOf));
+  // The Statistics tile carries the same pair over the same request history, so its average and its min-max
+  // sit above the curve they describe.
+  spark("sp-stats", hist.map((r) => r.decode_tok_s));
+  spark("sp-stats-prefill", hist.map(prefillOf));
   fillSpeedRange();
   // a model split across several cards (issue #112): the cards show their total / mean / hottest, and each card's own
   const per = (f) => (hw.gpus || []).map((g) => `GPU ${g.index} ${f(g)}`).join(" · ");
