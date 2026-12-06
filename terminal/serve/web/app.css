@@ -138,7 +138,7 @@ main { flex: 1; min-height: 0; display: flex; }
 .speed-values>div.is-dim {
   opacity: 0.55;
 }
-.speed-values .st-metric__value { font-size: clamp(20px, 2.2vw, var(--st-fs-stat)); }
+.speed-values .st-metric__value { font-size: clamp(28px, 2.2vw, var(--st-fs-stat)); }
 .speed-range { margin-top: -6px; }                      /* the min and max belong under their number, not in a third row of their own */
 /* The second curve of an overlapping pair reads in blue, in both the Speed and the System tile. */
 .st-metric__spark .speed-prefill {
