@@ -764,7 +764,7 @@ function requestCells(r, narrow = false) {
   [narrow ? kfmt(r.prompt_tokens) : fmt(r.prompt_tokens), "num"],
   [narrow ? kfmt(r.reused) : fmt(r.reused), "num"],
   [narrow ? kfmt(r.output_tokens) : fmt(r.output_tokens), "num"],
-  [fmt(prefillRate), "num"], [fmt(r.decode_tok_s, 1), "num"],
+  [fmt(r.decode_tok_s, 1), "num"], [fmt(prefillRate), "num"],
   [hit, "num"], [`${fmt(r.duration_s, 1)} s`, "num"]];
 }
 // 560px and below a request is a column, so the pointer lights the column it is in rather than the row it crosses.
