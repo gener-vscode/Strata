@@ -191,10 +191,12 @@
             <button class="st-btn st-btn--secondary" id="req-all" hidden>Show all</button></div>
           <div class="table-wrap" id="req-wrap">
             <table class="st-table">
-              <thead><tr><th>Time</th><th>Status</th><th class="num">Prompt</th><th class="num">Reused</th><th class="num">Output</th>
+              <thead><tr><th>Time</th>
                 <th class="num">Decode</th>
                 <th class="num" title="New prompt tokens per second, excluding reused cache tokens (engine prompt time)">Prefill
                 </th>
+                <th>Status</th>
+                <th class="num">Prompt</th><th class="num">Reused</th><th class="num">Output</th>
                 <th class="num" id="req-hit"
                   title="While writing the answer: the share of the experts looked up that were already in VRAM, counting the ones another GPU computed or the GPU read over PCIe (--pcie-frac)">
                   Hit rate</th><th class="num">Duration</th></tr></thead>

@@ -739,8 +739,8 @@ function renderContext(live, eng, last, on) {
 
   $("ctx-note").hidden = !c.queued;
 }
-const REQ_STATUS = 1;   // the header's Status column, which 560px and below drops and folds into the time
-const REQ_HIT = 7;      // the VRAM hit rate column, hidden when no request has one
+const REQ_STATUS = 3;   // the header's Status column, which 560px and below drops and folds into the time
+const REQ_HIT = 7;      // the hit rate column, hidden when no request has one
 function requestCells(r, narrow = false) {
   const badge = {
     stop: ["", "Done"], length: ["", "Max tokens"], cancel: ["st-badge--queued", "Stopped"],
@@ -760,11 +760,11 @@ function requestCells(r, narrow = false) {
   const prefillRate = fresh > 0 && r.prompt_ms > 0 ? fresh / (r.prompt_ms / 1000) : null;
   // The order below is the header's order (index.html).
   return [[esc(t), narrow ? `num req-time${tone}` : ""],
+  [fmt(r.decode_tok_s, 1), "num"], [fmt(prefillRate), "num"],
   [`<span class="st-badge ${cls}">${esc(text)}</span>${proj}`, ""],
   [narrow ? kfmt(r.prompt_tokens) : fmt(r.prompt_tokens), "num"],
   [narrow ? kfmt(r.reused) : fmt(r.reused), "num"],
   [narrow ? kfmt(r.output_tokens) : fmt(r.output_tokens), "num"],
-  [fmt(r.decode_tok_s, 1), "num"], [fmt(prefillRate), "num"],
   [hit, "num"], [`${fmt(r.duration_s, 1)} s`, "num"]];
 }
 // 560px and below a request is a column, so the pointer lights the column it is in rather than the row it crosses.
