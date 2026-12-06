@@ -133,7 +133,10 @@ main { flex: 1; min-height: 0; display: flex; }
 .speed-values > div:last-child { text-align: right; }
 .speed-values .st-metric__value { font-size: clamp(20px, 2.2vw, var(--st-fs-stat)); }
 .speed-range { margin-top: -6px; }                      /* the min and max belong under their number, not in a third row of their own */
-.st-metric__spark .speed-prefill { color: color-mix(in srgb, var(--st-accent) 65%, black); }
+/* The second curve of an overlapping pair reads in blue, in both the Speed and the System tile. */
+.st-metric__spark .speed-prefill {
+  color: var(--st-info);
+}
 .st-metric__spark[data-tone="warn"] { color: var(--st-warn); }
 .st-metric__spark[data-tone="info"] { color: var(--st-info); }
 .monitor-row {

@@ -238,7 +238,7 @@ function buildTiles(order) {
     <svg class="st-metric__spark" id="sp-${m.key}" viewBox="0 0 100 32" preserveAspectRatio="none"${m.tone ? ` data-tone="${m.tone}"` : ""}>
       <path class="area" fill="currentColor" opacity=".12"/><path class="line" fill="none" stroke="currentColor"
       stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
-      ${m.key === "speed" ? `<g id="sp-prefill" class="speed-prefill"><path class="area" fill="currentColor" opacity=".12"/>
+      ${m.key === "speed" || m.key === "system" ? `<g id="${m.key === "speed" ? "sp-prefill" : "sp-sysdisk"}" class="speed-prefill"><path class="area" fill="currentColor" opacity=".12"/>
       <path class="line" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"
       stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>` : ""}</svg>
   </div></div>`;
@@ -860,11 +860,14 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   setMetric("prefill", prefill == null ? null : fmt(prefill), "", "");
   $("st-avg-decode").textContent = avgDecode == null ? "–" : fmt(avgDecode, 1);
   $("st-avg-prefill").textContent = avgPrefill == null ? "–" : fmt(avgPrefill);
-  spark("sp-speed", h.tok_s);
-  spark("sp-prefill", h.prefill_tok_s_mean);
   if (speedWinSince !== (totals && totals.since)) { speedWin = new Map(); speedWinSince = totals && totals.since; pullSpeedWindow(); }
   for (const r of requests) if (r.id != null) speedWin.set(r.id, r);
   speedWin = keepNewest(speedWin, SPEED_KEPT);
+  // The two overlapping curves come from the request history, in time order, each scaled to its own series so
+  // decode and prefill both read clearly on one plot: decode in the card's colour, prefill in blue.
+  const hist = [...speedWin.values()].sort((a, b) => a.time - b.time);
+  spark("sp-speed", hist.map((r) => r.decode_tok_s));
+  spark("sp-prefill", hist.map(prefillOf));
   fillSpeedRange();
   // a model split across several cards (issue #112): the cards show their total / mean / hottest, and each card's own
   const per = (f) => (hw.gpus || []).map((g) => `GPU ${g.index} ${f(g)}`).join(" · ");
@@ -899,6 +902,7 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   // with the write rate under it, since the disk figure is a read-and-write pair all the same.
   setMetric("syscpu", hw.cpu == null ? null : fmt(hw.cpu), "%", st.threads ? `${st.threads} threads` : "");
   spark("sp-system", h.cpu, 100);
+  spark("sp-sysdisk", h.disk_read_mb);
   if (hw.disk_read_mb == null) {
     setMetric("sysdisk", null, "", st.psutil ? "" : "needs psutil (setup installs it)");
   } else {
