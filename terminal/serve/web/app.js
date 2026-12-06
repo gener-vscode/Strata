@@ -465,6 +465,11 @@ function setOffline(on) {
     document.documentElement.style.setProperty("--st-header-h", `${h}px`);
   }
   veil.hidden = !on;
+  // The veil starts under the header, so the thin request line across the top of the window (app.css, 560px and
+  // below) is not covered by it. Nothing refreshes that figure while the server is not answering, so the line is
+  // hidden with the veil rather than left showing a last request as though it were still running.
+  const prog = $("state-progress");
+  if (prog) prog.hidden = on;
 }
 // The browser knows a network is gone long before a request to it runs into the timeout above. The poll loop keeps
 // running either way, so starting Strata again lifts the veil without reloading.
@@ -1998,3 +2003,22 @@ $("img-form").onsubmit = async (ev) => {
     paintLive();
   }
 };
+
+// ------------------------------------------------------- installed as an app (serve/web/manifest.webmanifest)
+// serve/web/sw.js keeps the page and the files it loads for itself in the browser, so opening Strata again does
+// not wait on the PC, and with the server not answering the page still opens and shows its own "Strata is not
+// running" veil instead of the browser's error page. Nothing here is API: every call below /v1, /status,
+// /metrics and every POST, a streaming chat included, goes past the worker untouched, so a cached figure or a
+// cached answer cannot reach the screen.
+//
+// A worker needs a secure address. 127.0.0.1 and localhost are secure, and so is any https address; a LAN
+// address over plain http is not, and there the worker is simply not registered and the page is the same page
+// it has always been.
+if (window.isSecureContext && "serviceWorker" in navigator) {
+  addEventListener("load", () => {
+    // the scope is the page's own directory, so an app served under the run config's "dashboard" path
+    // controls that path and nothing above it
+    navigator.serviceWorker.register("web/sw.js", { scope: new URL("./", location.href).href })
+      .catch(() => { /* without the worker the page works exactly as it did before */ });
+  });
+}

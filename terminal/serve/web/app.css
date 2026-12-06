@@ -314,6 +314,117 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
 }
 @media (max-width: 560px) {
   .metrics { grid-template-columns: minmax(0, 1fr); }
+
+  /* The page's own edge and the space between two cards are now the same 8px. They used to be two halves of
+     different desktop figures, which made the space above the first card read smaller than the space between
+     two of them. */
+  .monitor,
+  .about {
+    padding: var(--st-s-2);
+    gap: var(--st-s-2);
+  }
+
+    /* The bar stays, but a low one: 42px instead of 60. The offline veil follows by itself - app.js measures the
+       bar and writes its height to --st-header-h, which is where the veil starts.
+  
+       42, not the 40 the fork this came from used: that one shrank the pill and the icon buttons to 22px and 28px
+       to fit a 40px bar, while the 640px block above holds them at 40px as touch targets. box-sizing is
+       border-box, so a 40px bar leaves 39px of content under its 1px border and a 40px button overflows it by a
+       pixel. 42px keeps the touch targets and still reads as a strip. */
+    .st-header {
+      height: 42px;
+      padding: 0 var(--st-s-2);
+      gap: 6px;
+    }
+
+  /* The name goes. The tabs already say where you are, and on a slim window their room is worth more than it.
+     (#5510's link keeps its look; here it simply has nowhere to spend the width.) */
+  .st-header__brand {
+    display: none;
+  }
+
+  /* The tabs stop being a panel set inside the bar and become part of it, the way the status pill and the
+     theme button already are: no inset panel, no rounded corners, and each tab the full height of the bar.
+     The selected one is marked by its background and a rule along its bottom edge - an inset shadow rather
+     than a real border, so the tab's height is untouched. The strip keeps the room it can scroll (#3550). */
+  .st-header .st-tabs {
+    height: 100%;
+    padding: 0;
+    gap: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .st-header .st-tab {
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    font-size: var(--st-fs-xs);
+  }
+
+  .st-header .st-tab[aria-selected="true"] {
+    background: var(--st-surface-2);
+    box-shadow: inset 0 -2px 0 var(--st-accent);
+  }
+
+  /* A request's progress does not need a card of its own on a slim window, so it leaves the card and becomes
+     the thin line across the very top of the window, the way a browser shows a page loading: it starts at the
+     left edge and is as wide as the progress. app.js already writes that width every poll, and the kit's own
+     colour rules (data-tone="info" while reading, "danger" past 92%) still reach it.
+     The stacking stays at the header's own level on purpose: the offline veil (45) then covers the line, so a
+     stopped Strata cannot leave a last-request progress looking live at the top. */
+  #state-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    width: 100%;
+    height: 2px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  #state-progress .st-progress__bar {
+    height: 2px;
+    border-radius: 0;
+  }
+
+  /* The card's title only says what the table underneath already says, so it goes. What is left after the
+     table - the line of totals and the button that grows it - shares one row: totals at the left, the button
+     at the right, which is the side it acts on. .req-head lets the button through to the card's own grid, and
+     the table spans the whole width above them. Every row is named, because the button comes first in the
+     document and would otherwise claim the top row for itself. */
+  .req-card {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+
+  .req-card .req-head {
+    display: contents;
+  }
+
+  .req-card .req-head .card-title {
+    display: none;
+  }
+
+  .req-card .table-wrap {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .req-card .req-totals {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .req-card #req-all {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
 }
 @media (max-width: 480px) {
   .st-header { padding: 0 var(--st-s-2); gap: 6px; }
@@ -321,9 +432,14 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
   .st-tabs { gap: 2px; padding: 3px; }
   .st-tab { padding: 0 8px; }
   .composer-hint { display: none; }
-  .chat { padding: var(--st-s-4) var(--st-s-3); }
-  .monitor, .about { padding: var(--st-s-3); }
-  .st-bubble { padding: 10px 12px; }
+    .chat {
+      padding: var(--st-s-4) var(--st-s-3);
+    }
+  
+    /* the space around the cards is the 560px block's 8px already; no wider figure here to halve */
+    .st-bubble {
+      padding: 10px 12px;
+    }
 }
 /* Images tab (POST /v1/images/generations) */
 .img-form{display:flex;flex-direction:column;gap:12px}

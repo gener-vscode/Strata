@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Strata</title>
 <link rel="icon" href="web/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="web/apple-touch-icon-180.png">
+<!-- the page installed as an app: serve/web/manifest.webmanifest says what it is, serve/web/sw.js keeps it
+     and its own files in the browser. Both spellings are relative, so it installs at / - and at the run
+     config's "dashboard" path when that is set - without anything in the manifest naming either. -->
+<link rel="manifest" href="web/manifest.webmanifest">
+<meta name="theme-color" content="#f9fafb">
 <link rel="stylesheet" href="web/tokens.css">
 <link rel="stylesheet" href="web/components.css">
 <link rel="stylesheet" href="web/app.css">
