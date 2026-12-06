@@ -387,22 +387,26 @@ function turnBlocksUnload(live) {
   const state = (live && live.state) || "";
   return pageBusy() || state === "reading" || state === "generating" || (live && live.queued > 0);
 }
-function setModelButton(text, title, disabled) {
+// The control is a round icon beside the model's name now, so the word only lives in the tooltip and the
+// glyph says what the click does: eject while the model is loaded, download while it is not.
+const ICON_EJECT = '<svg class="st-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 4.6 19.2 14H4.8z"/><rect x="4.8" y="16.2" width="14.4" height="2.6" rx="1.2" fill="currentColor"/></svg>';
+const ICON_LOAD = '<svg class="st-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3 4.8 12.4h4.4V20h5.6v-7.6h4.4z"/></svg>';
+function setModelButton(text, title, disabled, icon) {
   const btn = $("unload-btn");
-  btn.textContent = text; btn.title = title; btn.disabled = disabled;
+  btn.innerHTML = icon || ICON_EJECT; btn.title = title; btn.disabled = disabled;
   fitHeader();
 }
 function modelButton(live) {
-  if (modelOp === "load") return setModelButton(tr("model.loading", "Loading…"), tr("model.loadingTitle", "The model is loading"), true);
+  if (modelOp === "load") return setModelButton(tr("model.loading", "Loading…"), tr("model.loadingTitle", "The model is loading"), true, ICON_LOAD);
   if (modelOp === "unload") return setModelButton(tr("model.unloading", "Unloading…"), tr("model.unloadingTitle", "The model is unloading"), true);
   const state = (live && live.state) || "";
   const metricsBusy = state === "reading" || state === "generating" || (live && live.queued > 0);
   const imageNow = imageLive(live);
   const unload = tr("model.unload", "Unload");
   if (state === "unloaded") {
-    if (imageNow) return setModelButton(tr("model.loading", "Loading…"), tr("model.imageLoading", "An image is already loading the model"), true);
-    if (pageBusy()) return setModelButton(tr("model.loading", "Loading…"), tr("model.replyLoading", "A reply is already loading the model"), true);
-    return setModelButton(tr("model.load", "Load"), tr("model.loadTitle", "Load the model now. A message also loads it."), false);
+    if (imageNow) return setModelButton(tr("model.loading", "Loading…"), tr("model.imageLoading", "An image is already loading the model"), true, ICON_LOAD);
+    if (pageBusy()) return setModelButton(tr("model.loading", "Loading…"), tr("model.replyLoading", "A reply is already loading the model"), true, ICON_LOAD);
+    return setModelButton(tr("model.load", "Load"), tr("model.loadTitle", "Load the model now. A message also loads it."), false, ICON_LOAD);
   }
   if (imageNow) return setModelButton(unload, tr("model.imageBusy", "An image is generating. It finishes on its own."), true);
   if (!state) return setModelButton("…", tr("model.waiting", "Waiting for the server"), true);
