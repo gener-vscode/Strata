@@ -489,7 +489,7 @@ The server listens on `http://127.0.0.1:8080` (`--port` in setup, or edit the ru
 | Request totals in llama-server's metric names | `GET /metrics/prometheus` |
 | The MCP servers, their state and tools ([below](#tools-from-mcp-servers)) | `GET /mcp` |
 | API request monitor ([below](#api-request-monitor)) | `GET /api-monitor`, `GET /api/requests` |
-| The web app's page: Chat, Monitor, Log Stream, About ([below](#the-web-page-chat-images-monitor-about)) | `GET /` - and `/?q=<your question>` opens a chat already asking |
+| The web app's page: Chat, Monitor, Log, About ([below](#the-web-page-chat-images-monitor-about)) | `GET /` - and `/?q=<your question>` opens a chat already asking |
 
 `"dashboard": "/ui"` in the run config (or `serve/server.py --dashboard /ui`) serves the web page at `/ui/` instead
 of `/`, along with the styles, script, icon file and font the page loads for itself (`/ui/web/*`, `/ui/fonts/*`).

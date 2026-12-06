@@ -249,7 +249,7 @@
   "tab.about": "About",
   "tab.chat": "Chat",
   "tab.images": "Images",
-  "tab.logs": "Log Stream",
+    "tab.logs": "Log",
   "tab.monitor": "Monitor",
   "tab.views": "Views",
   "theme.label": "Switch between light and dark",

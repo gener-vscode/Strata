@@ -34,7 +34,9 @@
     <button class="st-tab" role="tab" id="tab-btn-monitor" aria-controls="view-monitor" aria-selected="false" data-tab="monitor">
       <svg class="st-icon st-icon--sm"><use href="web/sprite.svg#i-activity"/></svg><span data-i18n="tab.monitor">Monitor</span></button>
     <button class="st-tab" role="tab" id="tab-btn-logs" aria-controls="view-logs" aria-selected="false" data-tab="logs">
-      <svg class="st-icon st-icon--sm"><use href="web/sprite.svg#i-log"/></svg><span data-i18n="tab.logs">Log Stream</span></button>
+      <svg class="st-icon st-icon--sm">
+        <use href="web/sprite.svg#i-log" />
+      </svg><span data-i18n="tab.logs">Log</span></button>
     <button class="st-tab" role="tab" id="tab-btn-experts" aria-controls="view-experts" aria-selected="false" data-tab="experts" hidden>
       <svg class="st-icon st-icon--sm"><use href="web/sprite.svg#i-experts"/></svg><span>Experts</span></button>
     <button class="st-tab" role="tab" id="tab-btn-about" aria-controls="view-about" aria-selected="false" data-tab="about">
@@ -224,7 +226,7 @@
     </div>
   </section>
 
-  <!-- ============================ Log Stream ============================ -->
+    <!-- ============================ Log ============================ -->
   <section class="view view--logs" id="view-logs" role="tabpanel" aria-labelledby="tab-btn-logs" hidden>
     <div class="logs">
       <div class="st-card log-card">

@@ -557,7 +557,7 @@ LOG_STREAM_MAX_BYTES = 262144
 
 
 def engine_log_stream(log_path: str | None, after=None, max_bytes: int = LOG_STREAM_MAX_BYTES) -> dict:
-    """Read complete lines from the engine log for the web app's Log Stream tab.
+    """Read complete lines from the engine log for the web app's Log tab.
 
     With no `after`, or when the file has shrunk since the last read, it returns the latest complete tail. With
     `after`, it returns only what appeared after that byte offset.  A line still being written is not returned:
@@ -5949,7 +5949,7 @@ class Service:
         return self._tiles
 
     def logs(self, after=None) -> dict:
-        """GET /logs: the engine log stream the web app's Log Stream tab reads."""
+        """GET /logs: the engine log stream the web app's Log tab reads."""
         return engine_log_stream(getattr(self.engine, "log_path", None), after)
 
     def prometheus(self) -> str:
