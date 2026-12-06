@@ -204,7 +204,7 @@ async function loadHealth() {
 
 // ------------------------------------------------------------------ Monitor
 const METRICS = [
-  { key: "speed", label: "Speed", icon: "gauge", unit: "t/s", series: "tok_s" },
+  { key: "speed", label: "Speed (t/s)", icon: "gauge", unit: "t/s", series: "tok_s" },
   // #5484: what the load is (NVML, amdgpu and the Mac report time busy, not compute in use)
   {
     key: "gpu", label: "GPU load", icon: "gpu", unit: "%", series: "gpu_util", max: 100,
@@ -229,8 +229,8 @@ function buildTiles(order) {
   <div class="st-card metric-card" data-tile="${k}"><div class="st-metric">
     <span class="st-metric__label" id="ml-${m.key}"${m.hint ? ` title="${esc(m.hint)}"` : ""}>${icon(m.icon, "st-icon st-icon--sm")}${esc(m.label)}</span>
     ${m.key === "speed" ? `<div class="speed-values">
-      <div><span class="st-metric__value" id="mv-speed">-</span><span class="st-metric__sub" id="ms-speed">Decode</span><span class="st-metric__sub speed-range" id="sr-speed"></span></div>
-      <div class="speed-prefill"><span class="st-metric__value" id="mv-prefill">-</span><span class="st-metric__sub" id="ms-prefill">Prefill</span><span class="st-metric__sub speed-range" id="sr-prefill"></span></div>
+      <div><span class="st-metric__value" id="mv-speed">-</span></div>
+      <div class="speed-prefill"><span class="st-metric__value" id="mv-prefill">-</span></div>
     </div>` : `<span class="st-metric__value" id="mv-${m.key}">–</span>
     <span class="st-metric__sub" id="ms-${m.key}"></span>${m.key === "temp" || m.key === "power" ? `<span class="st-metric__sub speed-range" id="sr-${m.key}"></span>` : ""}`}
     <svg class="st-metric__spark" id="sp-${m.key}" viewBox="0 0 100 32" preserveAspectRatio="none"${m.tone ? ` data-tone="${m.tone}"` : ""}>
@@ -241,6 +241,16 @@ function buildTiles(order) {
       stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>` : ""}</svg>
   </div></div>`;
   });
+  // The Statistics tile sits between Speed and the GPU tiles: the run's average as the bright figure and the
+  // window's min-max under it, in the same left-decode / right-prefill shape as the Speed tile.
+  cards.splice(tileOrder.indexOf("speed") + 1, 0, `
+  <div class="st-card metric-card" data-tile="stats"><div class="st-metric">
+    <span class="st-metric__label">${icon("activity", "st-icon st-icon--sm")}Statistics (t/s)</span>
+    <div class="speed-values">
+      <div><span class="st-metric__value" id="st-avg-decode">–</span><span class="st-metric__sub" id="st-range-decode"></span></div>
+      <div class="speed-prefill"><span class="st-metric__value" id="st-avg-prefill">–</span><span class="st-metric__sub" id="st-range-prefill"></span></div>
+    </div>
+  </div></div>`);
   // 560px and below GPU load and Power read better in one tile of the Speed tile's shape, and GPU temp is dropped
   // (app.css). Built here and hidden by CSS above that line, so the two figures are written the same way at any width.
   cards.splice(tileOrder.indexOf("gpu") + 1, 0, `
@@ -275,9 +285,10 @@ function spark(id, values, max) {
 }
 function setMetric(key, value, unit, sub, why) {
   $(`mv-${key}`).innerHTML = value == null ? "–" : `${esc(value)}${unit ? `<small>${esc(unit)}</small>` : ""}`;
-  $(`ms-${key}`).textContent = sub || "";
-  // why a card has no reading (the server's gpu_note), on its line and as its tooltip (#5457)
-  $(`ms-${key}`).title = why || "";
+  // A card may have no sub line at all - the Speed tile's numbers carry their unit in the title now - so the
+  // line and its tooltip are optional rather than assumed.
+  const ms = $(`ms-${key}`);
+  if (ms) { ms.textContent = sub || ""; ms.title = why || ""; }
 }
 
 let lastMetrics = null, metricsFailures = 0, keyWarned = false, mcpTick = 0;
@@ -629,9 +640,9 @@ async function pullSpeedWindow() {
 }
 function fillSpeedRange() {
   const range = speedRange([...speedWin.values()]);
-  for (const [id, key, d] of [["sr-speed", "decode", 1], ["sr-prefill", "prefill", 0]]) {
+  for (const [id, key, d] of [["st-range-decode", "decode", 1], ["st-range-prefill", "prefill", 0]]) {
     const r = range[key], el = $(id);
-    el.textContent = r ? `min ${fmt(r.min, d)} · max ${fmt(r.max, d)}` : "";
+    el.textContent = r ? `${fmt(r.min, d)}-${fmt(r.max, d)}` : "";
     el.title = r ? `The slowest and the fastest of the last ${fmt(r.n)} requests. The server keeps up to 500.` : "";
   }
 }
@@ -833,18 +844,20 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   $("state-bar").style.width = `${pct}%`;
 
   // the eight cards
-  // Idle: not the last request's speed (one request is noisy) but the run's average from the server's totals
-  // (token-weighted, the same figure the engine's DONE lines and Prometheus report). Live stays live.
+  // The Statistics tile's averages come from the server's totals (token-weighted, the same figures the engine's
+  // DONE lines and Prometheus report); the Speed tile shows the live figure.
   const avgDecode = totals && totals.decode_ms > 0 && totals.output_tokens > 0 ? totals.output_tokens / (totals.decode_ms / 1000) : null;
   const readTokens = totals ? totals.prompt_tokens - (totals.reused || 0) : 0;
   const avgPrefill = totals && totals.prompt_ms > 0 && readTokens > 0 ? readTokens / (totals.prompt_ms / 1000) : null;
-  const speed = live.state === "generating" ? live.tok_s : avgDecode != null ? avgDecode : last ? last.decode_tok_s : null;
-  setMetric("speed", speed == null ? null : fmt(speed, 1), "t/s",
-            live.state === "generating" ? "Decode now" : avgDecode != null ? "Decode · run average" : last ? "Decode last request" : "Decode");
-  const prefill = live.state !== "idle" ? live.prefill_tok_s_mean
-                : avgPrefill != null ? avgPrefill : last && last.prompt_ms > 0 ? Math.max(0, last.prompt_tokens - (last.reused || 0)) / (last.prompt_ms / 1000) : null;
-  setMetric("prefill", prefill == null ? null : fmt(prefill), "t/s",
-            live.state === "reading" ? "Prefill now" : live.state === "generating" ? "Prefill this request" : avgPrefill != null ? "Prefill · run average" : last ? "Prefill last request" : "Prefill");
+  // Speed is the live figure: what is being written now while a request runs, the last completed request when
+  // idle. The run's average and the window's min-max live in the Statistics tile instead.
+  const speed = live.state === "generating" ? live.tok_s : last ? last.decode_tok_s : null;
+  setMetric("speed", speed == null ? null : fmt(speed, 1), "", "");
+  const prefill = live.state === "reading" || live.state === "generating" ? live.prefill_tok_s_mean
+    : last && last.prompt_ms > 0 ? Math.max(0, last.prompt_tokens - (last.reused || 0)) / (last.prompt_ms / 1000) : null;
+  setMetric("prefill", prefill == null ? null : fmt(prefill), "", "");
+  $("st-avg-decode").textContent = avgDecode == null ? "–" : fmt(avgDecode, 1);
+  $("st-avg-prefill").textContent = avgPrefill == null ? "–" : fmt(avgPrefill);
   spark("sp-speed", h.tok_s);
   spark("sp-prefill", h.prefill_tok_s_mean);
   if (speedWinSince !== (totals && totals.since)) { speedWin = new Map(); speedWinSince = totals && totals.since; pullSpeedWindow(); }
