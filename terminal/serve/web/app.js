@@ -212,11 +212,10 @@ const METRICS = [
   },
   { key: "temp", label: "GPU temp", icon: "thermometer", unit: "°C", series: "gpu_temp", tone: "warn" },
   { key: "power", label: "Power", icon: "bolt", unit: "W", series: "gpu_power" },
-  { key: "cpu", label: "CPU", icon: "cpu", unit: "%", series: "cpu", max: 100 },
-  { key: "disk", label: "Disk read", icon: "disk", unit: "MB/s", series: "disk_read_mb", tone: "info" },
+  { key: "system", label: "System", icon: "cpu", unit: "", series: "cpu" },
 ];
 // The run config's "tiles" may use the fork's names; map them so a config written for it still orders these.
-const TILE_ALIAS = { gpuLoad: "gpu", gpuTemp: "temp", cpuLoad: "cpu", diskRead: "disk" };
+const TILE_ALIAS = { gpuLoad: "gpu", gpuTemp: "temp", cpuLoad: "system", diskRead: "system" };
 const TILES_DEFAULT = METRICS.map((m) => m.key);
 let tileOrder = TILES_DEFAULT;
 function buildTiles(order) {
@@ -231,6 +230,9 @@ function buildTiles(order) {
     ${m.key === "speed" ? `<div class="speed-values">
       <div><span class="st-metric__value" id="mv-speed">-</span></div>
       <div class="speed-prefill"><span class="st-metric__value" id="mv-prefill">-</span></div>
+        </div>` : m.key === "system" ? `<div class="speed-values">
+      <div><span class="st-metric__value" id="mv-syscpu">-</span><span class="st-metric__sub" id="ms-syscpu"></span></div>
+      <div class="speed-prefill"><span class="st-metric__value" id="mv-sysdisk">-</span><span class="st-metric__sub" id="ms-sysdisk"></span></div>
     </div>` : `<span class="st-metric__value" id="mv-${m.key}">–</span>
     <span class="st-metric__sub" id="ms-${m.key}"></span>${m.key === "temp" || m.key === "power" ? `<span class="st-metric__sub speed-range" id="sr-${m.key}"></span>` : ""}`}
     <svg class="st-metric__spark" id="sp-${m.key}" viewBox="0 0 100 32" preserveAspectRatio="none"${m.tone ? ` data-tone="${m.tone}"` : ""}>
@@ -893,16 +895,17 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   setMetric("gpu-power", hw.gpu_power == null ? null : fmt(hw.gpu_power), "W",
     hw.gpu_power_limit ? `of ${fmt(hw.gpu_power_limit)} W limit` : "Power");
   spark("sp-gpu-power", h.gpu_power, hw.gpu_power_limit);
-  setMetric("cpu", hw.cpu == null ? null : fmt(hw.cpu), "%", st.threads ? `${st.cores ? `${st.cores} cores · ` : ""}${st.threads} threads` : "");
-  spark("sp-cpu", h.cpu, 100);
+  // CPU and disk read share one System tile: load on the left with its thread count under it, disk on the right
+  // with the write rate under it, since the disk figure is a read-and-write pair all the same.
+  setMetric("syscpu", hw.cpu == null ? null : fmt(hw.cpu), "%", st.threads ? `${st.threads} threads` : "");
+  spark("sp-system", h.cpu, 100);
   if (hw.disk_read_mb == null) {
-    setMetric("disk", null, "", st.psutil ? "" : "needs psutil (setup installs it)");
+    setMetric("sysdisk", null, "", st.psutil ? "" : "needs psutil (setup installs it)");
   } else {
     const big = hw.disk_read_mb >= 1000;
-    setMetric("disk", big ? fmt(hw.disk_read_mb / 1024, 2) : fmt(hw.disk_read_mb, hw.disk_read_mb < 10 ? 1 : 0), big ? "GB/s" : "MB/s",
-              hw.disk_write_mb == null ? "" : `write ${fmt(hw.disk_write_mb, 1)} MB/s`);
+    setMetric("sysdisk", big ? fmt(hw.disk_read_mb / 1024, 2) : fmt(hw.disk_read_mb, hw.disk_read_mb < 10 ? 1 : 0), big ? "GB/s" : "MB/s",
+      hw.disk_write_mb == null ? "" : `write ${fmt(hw.disk_write_mb, 1)} MB/s`);
   }
-  spark("sp-disk", h.disk_read_mb);
   // power and temperature averages (#4968); after the cards block above so that block stays self-contained
   sampleHw(hw, !!live.state && live.state !== "idle" && live.state !== "unloaded", `${totals && totals.since}|${eng.model || ""}`);
 
