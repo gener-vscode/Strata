@@ -160,10 +160,18 @@ main { flex: 1; min-height: 0; display: flex; }
 .ctx-head {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: var(--st-s-2);
 }
-.ctx-gauge { position: relative; width: 150px; max-width: 100%; aspect-ratio: 1; height: auto; margin: var(--st-s-2) auto var(--st-s-3); }
+/* The experts held in VRAM and the GPU's temperature read at a tile's top right, in the title's own type. */
+.tile-head-value {
+  font-size: var(--st-fs-sm);
+  font-weight: 500;
+  color: var(--st-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-gauge { position: relative; width: 150px; max-width: 100%; aspect-ratio: 1; height: auto; margin: var(--st-s-2) auto -20px; }  /* the 270deg arc stops above the viewBox bottom, leaving about 20px of empty box under the drawn curve at the 150px size; pulling the box up keeps the visual margin below the gauge equal to the one above it */
 .ctx-gauge .st-gauge { width: 100%; height: 100%; }
 .ctx-gauge .st-gauge__fill { transition: stroke-dasharray 400ms var(--st-ease), stroke-dashoffset 400ms var(--st-ease); }
 /* #4636: the fill in three parts, in the page's own colours (the prefill tone is the Speed card's) */
@@ -366,31 +374,24 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
   margin-left: auto;
 }
 
-/* The model's eject control lives beside its name now, as one round icon button with no word on it. */
+/* The model's eject control doubles as the Context tile's icon: a bare glyph in the label row, no circle and no
+   border, so the row reads like every other tile's label. */
 .eject-btn {
-  width: 26px;
-  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0;
-  border-radius: 50%;
-  display: inline-grid;
-  place-items: center;
-    flex: 0 0 auto;
-  min-width: 0;
-    /* The narrow-screen touch-target block holds .st-btn at min-height 40px; this control is one icon, so the
-       box is pinned or the circle comes out tall. */
-    min-height: 0;
-    aspect-ratio: 1 / 1;
-  }
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.eject-btn:hover { color: var(--st-ink); }
+.eject-btn:disabled { opacity: .45; cursor: default; }
 
 .eject-btn .st-icon {
-  width: 14px;
-  height: 14px;
-}
-
-.ctx-head__left {
-  display: flex;
-  align-items: center;
-  gap: var(--st-s-2);
+  width: 16px;
+  height: 16px;
 }
 
 #state-label[data-state="reading"] {

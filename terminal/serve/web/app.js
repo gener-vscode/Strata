@@ -219,16 +219,17 @@ const TILE_ALIAS = { gpuLoad: "gpu", gpuTemp: "temp", cpuLoad: "system", diskRea
 const TILES_DEFAULT = METRICS.map((m) => m.key);
 let tileOrder = TILES_DEFAULT;
 let builtTiles = false;   // the grid exists only after the first build; a rebuild wipes it
-// The Context tile: the model's name and its eject button over the fill gauge, with the queue note under it. It
-// leads the metric grid at the standard tile size; the full-width card it grew out of is gone.
+// The Context tile: the model's name and its eject button over the fill gauge, the experts it holds at the top
+// right, the queue note under it. It leads the metric grid at the standard tile size; the full-width card it
+// grew out of is gone.
 const CTX_TILE = `
   <div class="st-card metric-card ctx-card" data-tile="ctx">
-    <div class="ctx-head"><span class="ctx-head__left"><span class="card-title" id="ctx-title">Context fill</span>
-        <button class="st-btn st-btn--secondary eject-btn" id="unload-btn" type="button" title="Waiting for the server"
-          disabled><svg class="st-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d="M12 4.6 19.2 14H4.8z" />
-            <rect x="4.8" y="16.2" width="14.4" height="2.6" rx="1.2" fill="currentColor" />
-          </svg></button></span></div>
+    <div class="ctx-head"><span class="st-metric__label"><button class="eject-btn" id="unload-btn" type="button"
+        title="Waiting for the server" disabled><svg class="st-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M12 4.6 19.2 14H4.8z" />
+          <rect x="4.8" y="16.2" width="14.4" height="2.6" rx="1.2" fill="currentColor" />
+        </svg></button><span id="ctx-title">Context fill</span></span><span class="tile-head-value"
+        id="slots-text">&ndash;</span></div>
     <div class="ctx-gauge">
       <svg class="st-gauge" viewBox="0 0 120 120" aria-hidden="true">
         <circle class="st-gauge__track" cx="60" cy="60" r="50" fill="none" stroke-width="10" stroke-linecap="round"
@@ -245,12 +246,10 @@ const CTX_TILE = `
     </div>
     <p class="small muted ctx-note" id="ctx-note" hidden>Waiting in the queue</p>
   </div>`;
-// The Memory tile: what the run costs in memory and heat - the experts held in VRAM beside the label, then the
-// VRAM, System RAM and GPU temperature bars.
+// The Memory tile: what the run costs in memory - the VRAM, System RAM and Swap bars.
 const MEM_TILE = `
   <div class="st-card metric-card ctx-card" data-tile="mem">
-    <div class="ctx-head"><span class="st-metric__label">${icon("memory", "st-icon st-icon--sm")}Memory</span><span
-        class="muted" id="slots-text">&ndash;</span></div>
+    <div class="ctx-head"><span class="st-metric__label">${icon("memory", "st-icon st-icon--sm")}Memory</span></div>
     <div class="bar-row"><span>VRAM</span><span class="muted" id="vram-text">&ndash;</span></div>
     <div class="st-progress" id="vram-progress">
       <div class="st-progress__bar" id="vram-bar" style="width:0%"></div>
@@ -259,9 +258,9 @@ const MEM_TILE = `
     <div class="st-progress" id="ram-progress">
       <div class="st-progress__bar" id="ram-bar" style="width:0%"></div>
     </div>
-    <div class="bar-row"><span>GPU temperature</span><span class="muted" id="temp-text">&ndash;</span></div>
-    <div class="st-progress" data-tone="warn">
-      <div class="st-progress__bar" id="temp-bar" style="width:0%"></div>
+    <div class="bar-row" id="swap-row"><span>Swap</span><span class="muted" id="swap-text">&ndash;</span></div>
+    <div class="st-progress" id="swap-progress">
+      <div class="st-progress__bar" id="swap-bar" style="width:0%"></div>
     </div>
   </div>`;
 
@@ -316,7 +315,8 @@ function buildTiles(order) {
   // (app.css). Built here and hidden by CSS above that line, so the two figures are written the same way at any width.
   cards.splice(tileOrder.indexOf("gpu") + 1, 0, `
   <div class="st-card metric-card tile-gpu" data-tile="gpu"><div class="st-metric">
-    <span class="st-metric__label">${icon("gpu", "st-icon st-icon--sm")}GPU</span>
+    <div class="ctx-head"><span class="st-metric__label">${icon("gpu", "st-icon st-icon--sm")}GPU</span><span
+        class="tile-head-value" id="gpu-temp-text">&ndash;</span></div>
     <div class="speed-values">
       <div><span class="st-metric__value" id="mv-gpu-load">–</span><span class="st-metric__sub" id="ms-gpu-load">Load</span></div>
       <div class="speed-prefill"><span class="st-metric__value" id="mv-gpu-power">–</span><span class="st-metric__sub" id="ms-gpu-power">Power</span></div>
@@ -324,6 +324,9 @@ function buildTiles(order) {
     <svg class="st-metric__spark" id="sp-gpu-power" viewBox="0 0 100 32" preserveAspectRatio="none">
       <path class="area" fill="currentColor" opacity=".12"/><path class="line" fill="none" stroke="currentColor"
       stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      <g id="sp-gpu-temp" class="speed-prefill"><path class="area" fill="currentColor" opacity=".12"/>
+      <path class="line" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"
+      stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>
     </svg>
   </div></div>`);
   // The two tiles that grew out of the old full-width Context card lead the grid; they are fixed content, not
@@ -970,6 +973,8 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   setMetric("gpu-power", hw.gpu_power == null ? null : fmt(hw.gpu_power), "W",
     hw.gpu_power_limit ? `of ${fmt(hw.gpu_power_limit)} W limit` : "Power");
   spark("sp-gpu-power", h.gpu_power, hw.gpu_power_limit);
+  // The GPU tile's second curve is its temperature, in the blue the other tiles use for their secondary layer.
+  spark("sp-gpu-temp", h.gpu_temp, 90);
   // CPU and disk read share one System tile: load on the left with its thread count under it, disk on the right
   // with the write rate under it, since the disk figure is a read-and-write pair all the same.
   setMetric("syscpu", hw.cpu == null ? null : fmt(hw.cpu), "%", st.threads ? `${st.threads} threads` : "");
@@ -1007,9 +1012,18 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   $("ram-text").textContent = hw.ram_total ? `${gb(hw.ram_used)} / ${gb(hw.ram_total, 0)} GB` : "–";
   const ramPct = hw.ram_total ? (100 * hw.ram_used) / hw.ram_total : 0;
   $("ram-bar").style.width = `${ramPct}%`;
+  // Swap the run itself is holding (the server plus the engine and its children), against what it is allowed:
+  // a `MemorySwapMax=` cap when the run is a capped service, else the machine's swap. It gets its own bar
+  // rather than a line of the RAM tile because a run at its cap crawls while the machine still shows swap free.
+  const swapDen = hw.swap_limit == null ? hw.swap_total : hw.swap_limit;
+  $("swap-text").textContent = hw.strata_swap == null ? "–" :
+    `${gb(hw.strata_swap)}${swapDen ? ` / ${gb(swapDen, 0)}` : ""} GB`;
+  const swapPct = swapDen && hw.strata_swap != null ? (100 * hw.strata_swap) / swapDen : 0;
+  $("swap-bar").style.width = `${Math.min(100, swapPct)}%`;
+  if (swapPct > 92) $("swap-progress").dataset.tone = "danger"; else delete $("swap-progress").dataset.tone;
+  $("swap-row").title = hw.swap_limit ? "Against this run's swap cap (MemorySwapMax=)." : "Against the machine's swap.";
   if (ramPct > 92) $("ram-progress").dataset.tone = "danger"; else delete $("ram-progress").dataset.tone;
-  $("temp-text").textContent = hw.gpu_temp == null ? "–" : `${fmt(hw.gpu_temp)} °C`;
-  $("temp-bar").style.width = hw.gpu_temp == null ? "0%" : `${Math.min(100, hw.gpu_temp)}%`;
+  $("gpu-temp-text").textContent = hw.gpu_temp == null ? "–" : `${fmt(hw.gpu_temp)} °C`;
 
   // recent requests
   const body = $("req-body");
