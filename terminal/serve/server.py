@@ -557,7 +557,7 @@ LOG_STREAM_MAX_BYTES = 262144
 
 
 def engine_log_stream(log_path: str | None, after=None, max_bytes: int = LOG_STREAM_MAX_BYTES) -> dict:
-    """Read complete lines from the engine log for the web app's Log Stream tab.
+    """Read complete lines from the engine log for the web app's Log tab.
 
     With no `after`, or when the file has shrunk since the last read, it returns the latest complete tail. With
     `after`, it returns only what appeared after that byte offset.  A line still being written is not returned:
@@ -4725,6 +4725,7 @@ class Service:
         self.loop_direct_t1 = False
         self.conv_log = ConvCacheLog()                  # #596: the parked conversations, from the engine's log
         self.config_path = None                         # #564: the run config the web page's Settings view edits
+        self._tiles = None                              # its "tiles" (the Monitor's tile order), read once
         self.config_lock = threading.Lock()
         # #321: browser pages of these origins may call /v1/* (CORS; "*" = any page - only with an api_key that
         # matters); empty = no CORS headers at all, as before
@@ -5928,10 +5929,27 @@ class Service:
                 "conversation_cache": conversation_cache_view(engine, hist, totals, parked),
                 "requests_kept": len(hist), "totals": totals, "hardware": tel["now"],
                 "hardware_static":
-                tel["static"], "history": tel["history"], "time": now}
+                tel["static"], "history": tel["history"], "time": now,
+                "tiles": self.tiles_view()}
+
+    def tiles_view(self) -> list:
+        """The run config's "tiles": the order of the Monitor's metric tiles, read once.
+        The page drops names it does not know and appends any it left out, so a typo can never hide a tile;
+        no key and no run config means the page's own default order, which is the same one."""
+        if self._tiles is None:
+            tiles = []
+            if self.config_path:
+                try:
+                    t = runconfig.load(self.config_path).get("tiles")
+                    if isinstance(t, list):
+                        tiles = [x for x in t if isinstance(x, str)]
+                except (OSError, ValueError):
+                    pass                        # an unreadable config: the page keeps its own order
+            self._tiles = tiles
+        return self._tiles
 
     def logs(self, after=None) -> dict:
-        """GET /logs: the engine log stream the web app's Log Stream tab reads."""
+        """GET /logs: the engine log stream the web app's Log tab reads."""
         return engine_log_stream(getattr(self.engine, "log_path", None), after)
 
     def prometheus(self) -> str:
@@ -8133,7 +8151,9 @@ def make_handler(svc: Service):
                 name = path[len("/web/"):]
                 types = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                          ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-                         ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
+                         ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
+                         # .webmanifest is for the page installed as an app (serve/web/manifest.webmanifest)
+                         ".webmanifest": "application/manifest+json; charset=utf-8"}
                 f = ROOT / "serve" / "web" / name
                 ext = os.path.splitext(name)[1]
                 if "/" in name or "\\" in name or ext not in types or not f.is_file():
@@ -8142,6 +8162,10 @@ def make_handler(svc: Service):
                 body = f.read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", types[ext])
+                if name == "sw.js":
+                    # the worker lives in serve/web/ but must control the page at /, which its own directory
+                    # would not let it; this header is what widens its scope (see the register call in app.js)
+                    self.send_header("Service-Worker-Allowed", "/")
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()

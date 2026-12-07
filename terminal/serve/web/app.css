@@ -11,7 +11,7 @@ main { flex: 1; min-height: 0; display: flex; }
 .card-title { font-weight: var(--st-fw-bold); font-size: var(--st-fs-base); color: var(--st-ink); }
 .st-header { position: relative; z-index: 2; flex: none; }
 .st-header .st-tabs { margin-left: var(--st-s-4); }
-#unload-btn { flex: none; height: 32px; padding: 0 12px; min-width: 7.75rem; }
+
 .st-header--clip #pill-text { display: none; }
 #drawer-close .st-icon { transform: rotate(-90deg); }
 
@@ -112,7 +112,11 @@ main { flex: 1; min-height: 0; display: flex; }
 .badges .st-badge.on { opacity: 1; }
 .state-card__row { display: flex; justify-content: space-between; gap: var(--st-s-4); font-size: var(--st-fs-sm);
                    font-weight: var(--st-fw-medium); font-variant-numeric: tabular-nums; }
-.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--st-s-4); }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--st-s-6);
+}
 .metric-card { padding: var(--st-s-4) var(--st-s-5); }
 .model-card__name { font-size: var(--st-fs-md); font-weight: var(--st-fw-bold); line-height: 1.3; overflow-wrap: anywhere; }
 .model-card__facts { display: grid; grid-template-columns: auto 1fr; gap: 3px var(--st-s-3); font-size: var(--st-fs-xs);
@@ -126,15 +130,48 @@ main { flex: 1; min-height: 0; display: flex; }
 .st-metric__spark { display: block; overflow: visible; }
 .speed-values { display: flex; justify-content: space-between; gap: var(--st-s-3); }
 .speed-values > div { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.speed-values > div:last-child { text-align: right; }
-.speed-values .st-metric__value { font-size: clamp(20px, 2.2vw, var(--st-fs-stat)); }
+.speed-values>div:last-child {
+  text-align: right;
+}
+
+/* The stale side of a now/last pair reads dimmer while the other is live. */
+.speed-values>div.is-dim {
+  opacity: 0.55;
+}
+.speed-values .st-metric__value { font-size: clamp(28px, 2.2vw, var(--st-fs-stat)); }
 .speed-range { margin-top: -6px; }                      /* the min and max belong under their number, not in a third row of their own */
-.st-metric__spark .speed-prefill { color: color-mix(in srgb, var(--st-accent) 65%, black); }
+/* The second curve of an overlapping pair reads in blue, in both the Speed and the System tile. */
+.st-metric__spark .speed-prefill {
+  color: var(--st-info);
+}
 .st-metric__spark[data-tone="warn"] { color: var(--st-warn); }
 .st-metric__spark[data-tone="info"] { color: var(--st-info); }
-.monitor-row { display: grid; grid-template-columns: minmax(min(260px, 100%), 1fr) minmax(0, 2.4fr); gap: var(--st-s-4); }
-.ctx-card { display: flex; flex-direction: column; gap: var(--st-s-2); }
-.ctx-gauge { position: relative; width: 150px; max-width: 100%; aspect-ratio: 1; height: auto; margin: var(--st-s-2) auto var(--st-s-3); }
+.monitor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--st-s-6);
+}
+.ctx-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--st-s-2);
+}
+
+.ctx-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--st-s-2);
+}
+/* The experts held in VRAM and the GPU's temperature read at a tile's top right, in the title's own type. */
+.tile-head-value {
+  font-size: var(--st-fs-sm);
+  font-weight: 500;
+  color: var(--st-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-gauge { position: relative; width: 150px; max-width: 100%; aspect-ratio: 1; height: auto; margin: var(--st-s-2) auto -20px; }  /* the 270deg arc stops above the viewBox bottom, leaving about 20px of empty box under the drawn curve at the 150px size; pulling the box up keeps the visual margin below the gauge equal to the one above it */
 .ctx-gauge .st-gauge { width: 100%; height: 100%; }
 .ctx-gauge .st-gauge__fill { transition: stroke-dasharray 400ms var(--st-ease), stroke-dashoffset 400ms var(--st-ease); }
 /* #4636: the fill in three parts, in the page's own colours (the prefill tone is the Speed card's) */
@@ -283,7 +320,7 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
   .st-tab .st-icon { display: none; }
 }
 @media (max-width: 457px) {
-  #unload-btn { min-width: 0; padding: 0 8px; }
+  
   .st-header .st-tabs { min-width: 5.5rem; }
 }
 /* the name plus "Unloading…" still overflows at 374px in Firefox 158 */
@@ -312,8 +349,229 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
   .st-composer__bar { flex-wrap: wrap; }
   .tool-call__pre, .st-code pre, .table-wrap { max-width: 100%; }
 }
+/* The merged GPU tile is in the DOM at every width; only 560px and below shows it (and hides the three it
+   replaces). Built by app.js buildTiles, written beside the tiles it duplicates. */
+.tile-gpu {
+  display: none;
+}
+
+/* The model state is one badge on a plain line now: no card, no row of legend pills to read first. */
+.state-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--st-s-2);
+}
+
+.state-line__row {
+  display: flex;
+  align-items: center;
+  gap: var(--st-s-2);
+  flex-wrap: wrap;
+}
+
+/* The line of what the last request did reads off to the right, away from the badge. */
+#state-detail {
+  margin-left: auto;
+}
+
+/* The model's eject control doubles as the Context tile's icon: a bare glyph in the label row, no circle and no
+   border, so the row reads like every other tile's label. */
+.eject-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.eject-btn:hover { color: var(--st-ink); }
+.eject-btn:disabled { opacity: .45; cursor: default; }
+
+.eject-btn .st-icon {
+  width: 16px;
+  height: 16px;
+}
+
+#state-label[data-state="reading"] {
+  color: #60a5fa;
+  border-color: #60a5fa;
+}
+
+#state-label[data-state="generating"] {
+  color: #34d399;
+  border-color: #34d399;
+}
+
+#state-label[data-state="queued"] {
+  color: #fbbf24;
+  border-color: #fbbf24;
+}
+
+#state-label[data-state="error"] {
+  color: #f87171;
+  border-color: #f87171;
+}
+
+#state-label[data-state="unloaded"] {
+  color: #9ca3af;
+  border-color: #9ca3af;
+}
+
 @media (max-width: 560px) {
-  .metrics { grid-template-columns: minmax(0, 1fr); }
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--st-s-2);
+  }
+
+  /* the merged GPU tile replaces the separate load / power / temp tiles below this line */
+  .metrics [data-tile="gpu"],
+  .metrics [data-tile="power"],
+  .metrics [data-tile="temp"] {
+    display: none;
+  }
+
+  .metrics .tile-gpu {
+    display: block;
+  }
+
+  /* the request table on its side: one row per figure, one column per request (app.js renders it) */
+  #req-wrap thead {
+    display: none;
+  }
+
+  #req-body th[scope="row"] {
+    position: sticky;
+    left: 0;
+    background: var(--st-surface-1, #111827);
+    text-align: left;
+    font-weight: 600;
+  }
+
+  #req-body td.req-time.is-error {
+    color: #f87171;
+  }
+
+  #req-body td.req-time.is-queued {
+    color: #fbbf24;
+  }
+
+  #req-body td.hover,
+  #req-body th.hover {
+    background: rgb(255 255 255 / 0.06);
+  }
+
+  /* The page's own edge and the space between two cards are now the same 8px. They used to be two halves of
+     different desktop figures, which made the space above the first card read smaller than the space between
+     two of them. */
+  .monitor,
+  .about {
+    padding: var(--st-s-2);
+    gap: var(--st-s-2);
+  }
+
+    /* The bar stays, but a low one: 42px instead of 60. The offline veil follows by itself - app.js measures the
+       bar and writes its height to --st-header-h, which is where the veil starts.
+  
+       42, not the 40 the fork this came from used: that one shrank the pill and the icon buttons to 22px and 28px
+       to fit a 40px bar, while the 640px block above holds them at 40px as touch targets. box-sizing is
+       border-box, so a 40px bar leaves 39px of content under its 1px border and a 40px button overflows it by a
+       pixel. 42px keeps the touch targets and still reads as a strip. */
+    .st-header {
+      height: 42px;
+      padding: 0 var(--st-s-2);
+      gap: 6px;
+    }
+
+  /* The name goes. The tabs already say where you are, and on a slim window their room is worth more than it.
+     (#5510's link keeps its look; here it simply has nowhere to spend the width.) */
+  .st-header__brand {
+    display: none;
+  }
+
+  /* The tabs stop being a panel set inside the bar and become part of it, the way the status pill and the
+     theme button already are: no inset panel, no rounded corners, and each tab the full height of the bar.
+     The selected one is marked by its background and a rule along its bottom edge - an inset shadow rather
+     than a real border, so the tab's height is untouched. The strip keeps the room it can scroll (#3550). */
+  .st-header .st-tabs {
+    height: 100%;
+    padding: 0;
+    gap: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .st-header .st-tab {
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    font-size: var(--st-fs-xs);
+  }
+
+  .st-header .st-tab[aria-selected="true"] {
+    background: var(--st-surface-2);
+    box-shadow: inset 0 -2px 0 var(--st-accent);
+  }
+
+  /* A request's progress does not need a card of its own on a slim window, so it leaves the card and becomes
+     the thin line across the very top of the window, the way a browser shows a page loading: it starts at the
+     left edge and is as wide as the progress. app.js already writes that width every poll, and the kit's own
+     colour rules (data-tone="info" while reading, "danger" past 92%) still reach it.
+     The stacking stays at the header's own level on purpose: the offline veil (45) then covers the line, so a
+     stopped Strata cannot leave a last-request progress looking live at the top. */
+  #state-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    width: 100%;
+    height: 2px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  #state-progress .st-progress__bar {
+    height: 2px;
+    border-radius: 0;
+  }
+
+  /* The card's title only says what the table underneath already says, so it goes. What is left after the
+     table - the line of totals and the button that grows it - shares one row: totals at the left, the button
+     at the right, which is the side it acts on. .req-head lets the button through to the card's own grid, and
+     the table spans the whole width above them. Every row is named, because the button comes first in the
+     document and would otherwise claim the top row for itself. */
+  .req-card {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+
+  .req-card .req-head {
+    display: contents;
+  }
+
+  .req-card .req-head .card-title {
+    display: none;
+  }
+
+  .req-card .table-wrap {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .req-card .req-totals {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .req-card #req-all {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
 }
 @media (max-width: 480px) {
   .st-header { padding: 0 var(--st-s-2); gap: 6px; }
@@ -321,9 +579,14 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
   .st-tabs { gap: 2px; padding: 3px; }
   .st-tab { padding: 0 8px; }
   .composer-hint { display: none; }
-  .chat { padding: var(--st-s-4) var(--st-s-3); }
-  .monitor, .about { padding: var(--st-s-3); }
-  .st-bubble { padding: 10px 12px; }
+    .chat {
+      padding: var(--st-s-4) var(--st-s-3);
+    }
+  
+    /* the space around the cards is the 560px block's 8px already; no wider figure here to halve */
+    .st-bubble {
+      padding: 10px 12px;
+    }
 }
 /* Images tab (POST /v1/images/generations) */
 .img-form{display:flex;flex-direction:column;gap:12px}
