@@ -104,14 +104,18 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce: 
     args = list(base_args)
     info = probe(exe, args, cfg) if exe and ("--vision" in args or cfg.get(qwen4_family.MTP_CONFIG_KEY)) else None
     build = qwen4_family.build_of_model_name(cfg.get("model_name"))
+    known = build is not None                                             # the family table has a row for this build; a hand-written config for a quant the table does not list (a Q6_K_XL pack, say) gives None
     be = str(cfg.get("backend") or "cuda").lower()
     metal = qwen4_family.uses_metal_converter(build, be)                   # a .strata tier on a Mac: the converted GGUF on `strata` (--mtp <rt> with the --spec 2 already in the arguments)
-    if "--vision" in args and (not qwen4_family.vision_ready(build, be) or (info is not None and info.get("images") != "1")):          # a .strata build: the engine takes no --vision yet (it would exit 2); an engine that cannot be asked (the Metal `strata` has no --info: probe gives None) keeps it
+    # The table says which builds this engine reads pictures for.  For a build it does not know, the engine's own --info answer decides, and an engine that cannot be asked
+    # (no --info, like the Metal `strata`, or one whose --info says nothing) keeps what the config asks for, instead of a refusal the table never made.
+    pictures = (qwen4_family.vision_ready(build, be) if known else True) and (info is None or info.get("images") == "1")          # a .strata build: the engine takes no --vision yet (it would exit 2)
+    if "--vision" in args and not pictures:
         args = _without(args, ("--vision", "--vision-device", "--vision-max-pixels"))
         if announce:
             print(f"[strata] {NO_IMAGES_NOTE}", flush=True)
     mtp = cfg.get(qwen4_family.MTP_CONFIG_KEY)
-    if mtp and not qwen4_family.mtp_ready(build, be):                    # a .strata build on the standalone host: the engine takes no --mtp yet (it would exit 2): the key is ignored
+    if mtp and known and not qwen4_family.mtp_ready(build, be):                    # a .strata build on the standalone host: the engine takes no --mtp yet (it would exit 2): the key is ignored
         if announce:
             print(f"[strata] Qwen4-35B-A3B: {qwen4_family.STRATA_COMING_NOTE}", flush=True)
         mtp = None
@@ -127,7 +131,7 @@ def extra_args(cfg: dict, base_args: list, exe: str | None = None, *, announce: 
             if announce:
                 print(f"[strata] {NO_MTP_NOTE}", flush=True)
         else:
-            gguf = qwen4_family.is_gguf_build(qwen4_family.build_of_model_name(cfg.get("model_name")))
+            gguf = qwen4_family.is_gguf_build(qwen4_family.build_of_model_name(cfg.get("model_name"))) or (not known and "--native" in args)   # a build the table does not know: a --native start is the GGUF build's
             if gguf:                                                    # the plain start has --spec 2 (a native pack needs >= 2); with the drafter it is --spec K --spec-min-p 0.5
                 args = _without(args, ("--spec", "--spec-min-p"))
             spec_k = cfg.get(qwen4_family.MTP_SPEC_CONFIG_KEY)                      # the K the launcher / setup chose for this card (default 3)
