@@ -874,16 +874,14 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   $("col-prefill").classList.toggle("is-dim", nowDecode !== nowPrefill && !nowPrefill);
   $("st-avg-decode").textContent = avgDecode == null ? "–" : fmt(avgDecode, 1);
   $("st-avg-prefill").textContent = avgPrefill == null ? "–" : fmt(avgPrefill);
+  spark("sp-speed", h.tok_s);
+  spark("sp-prefill", h.prefill_tok_s_mean);
   if (speedWinSince !== (totals && totals.since)) { speedWin = new Map(); speedWinSince = totals && totals.since; pullSpeedWindow(); }
   for (const r of requests) if (r.id != null) speedWin.set(r.id, r);
   speedWin = keepNewest(speedWin, SPEED_KEPT);
-  // The two overlapping curves come from the request history, in time order, each scaled to its own series so
-  // decode and prefill both read clearly on one plot: decode in the card's colour, prefill in blue.
+  // The Statistics tile carries the decode and prefill pair over the request history in time order, so its
+  // average and its min-max sit above the curve they describe: decode in the card's colour, prefill in blue.
   const hist = [...speedWin.values()].sort((a, b) => a.time - b.time);
-  spark("sp-speed", hist.map((r) => r.decode_tok_s));
-  spark("sp-prefill", hist.map(prefillOf));
-  // The Statistics tile carries the same pair over the same request history, so its average and its min-max
-  // sit above the curve they describe.
   spark("sp-stats", hist.map((r) => r.decode_tok_s));
   spark("sp-stats-prefill", hist.map(prefillOf));
   fillSpeedRange();
