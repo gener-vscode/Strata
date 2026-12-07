@@ -887,6 +887,12 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
     label = "Unloading";
     delete prog.dataset.tone;
     detail = "Freeing the GPU.";
+  } else if (live.state === "encoding") {
+    label = "Encoding images";
+    prog.dataset.tone = "info";
+    detail = live.encoding_images
+      ? `Reading ${live.encoding_images} picture${live.encoding_images === 1 ? "" : "s"} for the model.`
+      : "Reading the pictures for the model.";
   } else if (live.state === "reading") {
     label = "Reading prompt";
     prog.dataset.tone = "info";

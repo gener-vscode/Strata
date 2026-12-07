@@ -394,10 +394,16 @@ a.st-header__brand:hover { color: var(--st-accent-text); text-decoration: none; 
   height: 16px;
 }
 
+#state-label[data-state="encoding"] {
+  color: #a78bfa;
+  border-color: #a78bfa;
+}
+
 #state-label[data-state="reading"] {
   color: #60a5fa;
   border-color: #60a5fa;
 }
+
 
 #state-label[data-state="generating"] {
   color: #34d399;

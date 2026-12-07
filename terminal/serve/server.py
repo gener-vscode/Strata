@@ -3431,6 +3431,7 @@ class Vision:
     sends the same picture again (every turn, with most clients) encodes it once."""
 
     cache_batches = 0   # requests inside batch(): their encoded files stay until they copied them
+    encoding = 0        # pictures strata-vision is reading right now: the Monitor's "Encoding images" state
 
     @staticmethod
     def work_dir() -> Path:
@@ -3455,6 +3456,8 @@ class Vision:
     def __init__(self, cfg: dict, log=None, env: dict | None = None, lazy: bool = False):
         args = self.reader_args(cfg)
         self.dir = self.work_dir()
+        self.log = log                                  # the engine's log file: what the Monitor's Log Stream tab reads
+        self.align = self._vision_align(cfg.get("mmproj"))   # pixel side of one grid cell, for the log's scaled size
         self.spawn = (args, log, env)                   # to start it again after an unload
         # AMD: the GPU reader (strata-vision-hip) has the CPU reader (strata-vision, same program, no GPU runtime) to
         # fall back on when it does not start; _start switches to it by itself
@@ -3862,15 +3865,95 @@ class Vision:
                     self._trim_cache()
 
 
+    @staticmethod
+    def describe(data: bytes) -> str:
+        """What the log says about one picture: its format, its pixels and its size on disk ("PNG, 1024x768, 842 KiB").
+        `normalize` has already made the bytes one of the formats strata-vision's decoder reads (JPEG, PNG, BMP, GIF),
+        so the format is always known; the pixels need Pillow, as `_exif_rotated` does, and are left out when Pillow
+        cannot read them - the line is a nicety, never a failure.  A picture only: this reads no video."""
+        fmt = ("JPEG" if data[:3] == b"\xff\xd8\xff" else "PNG" if data[:8] == b"\x89PNG\r\n\x1a\n" else
+               "BMP" if data[:2] == b"BM" else "GIF" if data[:6] in (b"GIF87a", b"GIF89a") else None)
+        pixels = ""
+        try:
+            import io
+            from PIL import Image
+            with Image.open(io.BytesIO(data)) as im:
+                pixels = f", {im.width}x{im.height}"
+        except Exception:                                  # noqa: BLE001 - no Pillow, or a format it cannot read
+            pass
+        return f"{fmt or 'an image'}{pixels}, {len(data) / 1024:.0f} KiB"
+
+    # Turning the reader's grid into pixels needs the mmproj's patch and merge sizes.  A GGUF is a magic, a version,
+    # two counts and then (key, type, value) triples, and skipping a value is the whole of the work.
+    _GGUF_WIDTH = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+
+    @classmethod
+    def _skip_gguf(cls, stream, kind: int) -> None:
+        width = cls._GGUF_WIDTH.get(kind)
+        if width:
+            stream.read(width)
+        elif kind == 8:                                   # a string: its length, then its bytes
+            stream.read(int.from_bytes(stream.read(8), "little"))
+        elif kind == 9:                                   # an array: element type, count, then the elements
+            element = int.from_bytes(stream.read(4), "little")
+            for _ in range(int.from_bytes(stream.read(8), "little")):
+                cls._skip_gguf(stream, element)
+
+    @classmethod
+    def _gguf_u32(cls, path, key: str):
+        """-> the u32 stored under `key`, or None.  Only ever called on the mmproj the reader was started with."""
+        try:
+            with open(path, "rb") as stream:
+                if stream.read(4) != b"GGUF":
+                    return None
+                stream.read(12)                           # version, tensor count, then the key count
+                for _ in range(int.from_bytes(stream.read(8), "little")):
+                    name = stream.read(int.from_bytes(stream.read(8), "little")).decode("utf-8", "replace")
+                    kind = int.from_bytes(stream.read(4), "little")
+                    if name == key:
+                        return int.from_bytes(stream.read(4), "little") if kind == 4 else None
+                    cls._skip_gguf(stream, kind)
+        except OSError:
+            return None
+        return None
+
+    @classmethod
+    def _vision_align(cls, mmproj) -> int:
+        """patch * merge of the mmproj: the pixel side of one grid cell, which is what the reader counts in.
+        0 when it cannot be read - the log line then leaves the pixels out rather than guess them."""
+        if not mmproj:
+            return 0
+        patch = cls._gguf_u32(mmproj, "clip.vision.patch_size")
+        merge = cls._gguf_u32(mmproj, "clip.vision.spatial_merge_size") or 2   # the reader's own default (vit_geometry.h)
+        return (patch or 0) * merge
+
+    def _log_line(self, text: str) -> None:
+        """One line in the engine's log file - the file the Monitor's Log Stream tab reads, and the one a person
+        waiting on a slow picture opens.  The server's own stdout only reaches journald (the run script does not
+        redirect it), so a print() here would be invisible exactly where it is wanted.  Same shape as the engine's
+        own lines: "[strata] <time> <text>".  A missing or closed handle is not a failure: the picture still reads."""
+        log = getattr(self, "log", None)                 # a handle is optional: an unload closes it, and not every
+        if not log:                                     # Vision is built through __init__ (the tests build some)
+            return
+        try:
+            log.write(f"[strata] {time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+            log.flush()
+        except (OSError, ValueError):                   # an unload closed the log - never fail a picture over the log
+            pass
+
     def encode_all(self, sources: list, cancel=None) -> list[tuple[Path, int]]:
         """encode() for every image of one request: the files of this request's earlier images are never evicted to
         make room for a later one (#1072: with more than 64 unique images the first was deleted before the request
         had read it).  `cancel` (#1999): a request whose client left does not encode its next pictures."""
         out: list[tuple[Path, int]] = []
+        began = time.perf_counter() if len(sources) > 1 else None      # one picture's own line says it all
         for src in sources:
             if cancel is not None and cancel.is_set():
                 raise ClientGone()
             out.append(self.encode(src, keep=[p for p, _ in out]))
+        if began is not None:
+            self._log_line(f"images: encoded {len(out)} pictures, {sum(n for _, n in out)} image tokens in "
+                           f"{time.perf_counter() - began:.2f} s")
         return out
 
     def encode(self, source: str | bytes, keep=()) -> tuple[Path, int]:
@@ -3889,6 +3972,9 @@ class Vision:
                 raise ValueError("the picture reader is not running")
             img, out = self.dir / f"{key}.img", self.dir / f"{key}.sve"
             img.write_bytes(data)
+            what, began = Vision.describe(data), time.perf_counter()      # the log's words, and when the reading started
+            self._log_line(f"images: encoding {what}")
+            self.encoding += 1                                            # the Monitor's "Encoding images" state
             try:
                 self.proc.stdin.write(f"ENC {img.name} {out.name}\n")      # relative to the encoder's cwd (#480)
                 self.proc.stdin.flush()
@@ -3906,11 +3992,24 @@ class Vision:
                     raise ValueError(str(e)) from None
             finally:                                                   # #352: also when the encoder's pipe is gone
                 img.unlink(missing_ok=True)
+                self.encoding -= 1
+
             if not line.startswith("OK"):
                 raise ValueError("the image could not be read: " + (line[4:] if line.startswith("ERR") else
                                                                      "the vision encoder stopped"))
-            self.cache[key] = (out, int(line.split()[1]))
+            fields = line.split()
+            tokens = int(fields[1])
+            # the reader also answers with the grid it encoded and its own time ("OK <tokens> <nx> <ny> <ms>"), so the
+            # resolution it actually worked at is already known here - multiplying the grid by `align` is the picture
+            # the model saw, which is what someone watching a slow first turn wants to know
+            grid = [int(v) for v in fields[2:4]] if len(fields) >= 4 else []
+            align = getattr(self, "align", 0)                  # not every Vision is built through __init__ (the tests)
+            scaled = f" at {grid[0] * align}x{grid[1] * align}" if len(grid) == 2 and align else ""
+            self._log_line(f"images: encoded {tokens} image tokens{scaled} in "
+                           f"{time.perf_counter() - began:.2f} s ({what})")
+            self.cache[key] = (out, tokens)
             self.warn_if_over_limit(self.cache[key][1])
+
             if not self.cache_batches:
                 held = {str(p) for p in keep} | {str(out)}
                 for old in list(self.cache):                           # oldest first, but never one still in use
@@ -5875,7 +5974,13 @@ class Service:
             totals = dict(self.totals)
         now = time.time()
         progress = getattr(self.engine, "progress", None)
-        if s.get("busy") and s.get("first_token") is None:
+        # a request's pictures are read BEFORE the engine goes busy, so without this the Monitor spent the whole
+        # encoding on "Waiting for a request" while strata-vision was in fact working
+        vision = getattr(self, "vision", None)
+        encoding = int(getattr(vision, "encoding", 0) or 0)
+        if encoding:
+            state = "encoding"
+        elif s.get("busy") and s.get("first_token") is None:
             state = "reading"
         elif s.get("busy"):
             state = "generating"
@@ -5883,7 +5988,8 @@ class Service:
             state = "unloaded"
         else:
             state = "idle"
-        live = {"state": state, "queued": s.get("queued", 0), "phase": s.get("phase") if s.get("busy") else None,
+        live = {"state": state, "queued": s.get("queued", 0), "encoding_images": encoding or None,
+                "phase": s.get("phase") if s.get("busy") else None,
                 "prompt_tokens": s.get("prompt_tokens") if s.get("busy") else None,
                 "prompt_read": None, "prompt_total": None, "generated": s.get("generated") if s.get("busy") else None,
                 "max_tokens": s.get("max_tokens") if s.get("busy") else None,
