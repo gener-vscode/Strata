@@ -141,45 +141,6 @@
         </div>
       </div>
 
-      <!-- The Context fill card leads the Monitor now: it is the one card about this model's state, and the model it
-                 runs plus the experts it holds sit in its title row. VRAM is a bar in here too, above the System RAM bar,
-                 so the tiles below carry only what moves second to second. -->
-      <div class="st-card ctx-card">
-        <div class="ctx-head"><span class="ctx-head__left"><span class="card-title" id="ctx-title">Context fill</span>
-            <button class="st-btn st-btn--secondary eject-btn" id="unload-btn" type="button" title="Waiting for the server"
-              disabled><svg class="st-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="currentColor" d="M12 4.6 19.2 14H4.8z" />
-                <rect x="4.8" y="16.2" width="14.4" height="2.6" rx="1.2" fill="currentColor" />
-              </svg></button></span><span class="muted"
-            id="slots-text">&ndash;</span></div>
-        <div class="ctx-gauge">
-          <svg class="st-gauge" viewBox="0 0 120 120" aria-hidden="true">
-            <circle class="st-gauge__track" cx="60" cy="60" r="50" fill="none" stroke-width="10" stroke-linecap="round"
-              stroke-dasharray="235.6 314.2" transform="rotate(135 60 60)" />
-            <circle class="st-gauge__fill ctx-seg ctx-seg--cached" id="ctx-seg-cached" cx="60" cy="60" r="50" fill="none"
-              stroke-width="10" stroke-dasharray="0 314.2" transform="rotate(135 60 60)" />
-            <circle class="st-gauge__fill ctx-seg ctx-seg--read" id="ctx-seg-read" cx="60" cy="60" r="50" fill="none"
-              stroke-width="10" stroke-dasharray="0 314.2" transform="rotate(135 60 60)" />
-            <circle class="st-gauge__fill ctx-seg ctx-seg--answer" id="ctx-seg-answer" cx="60" cy="60" r="50" fill="none"
-              stroke-width="10" stroke-dasharray="0 314.2" transform="rotate(135 60 60)" />
-          </svg>
-          <div class="ctx-gauge__label"><span class="ctx-gauge__pct" id="ctx-pct">0%</span><span class="muted"
-              id="ctx-sub">&ndash;</span></div>
-        </div>
-        <p class="small muted ctx-note" id="ctx-note" hidden>Waiting in the queue</p>
-        <div class="bar-row"><span>VRAM</span><span class="muted" id="vram-text">&ndash;</span></div>
-        <div class="st-progress" id="vram-progress">
-          <div class="st-progress__bar" id="vram-bar" style="width:0%"></div>
-        </div>
-        <div class="bar-row"><span>System RAM</span><span class="muted" id="ram-text">&ndash;</span></div>
-        <div class="st-progress" id="ram-progress">
-          <div class="st-progress__bar" id="ram-bar" style="width:0%"></div>
-        </div>
-        <div class="bar-row"><span>GPU temperature</span><span class="muted" id="temp-text">&ndash;</span></div>
-        <div class="st-progress" data-tone="warn">
-          <div class="st-progress__bar" id="temp-bar" style="width:0%"></div>
-        </div>
-      </div>
       
       <div class="metrics" id="metrics">
         <!-- filled by app.js: Speed, GPU load, GPU temp, Power, CPU, Disk read, plus the merged GPU tile -->

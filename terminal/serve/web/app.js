@@ -218,6 +218,52 @@ const METRICS = [
 const TILE_ALIAS = { gpuLoad: "gpu", gpuTemp: "temp", cpuLoad: "system", diskRead: "system" };
 const TILES_DEFAULT = METRICS.map((m) => m.key);
 let tileOrder = TILES_DEFAULT;
+// The Context tile: the model's name and its eject button over the fill gauge, with the queue note under it. It
+// leads the metric grid at the standard tile size; the full-width card it grew out of is gone.
+const CTX_TILE = `
+  <div class="st-card metric-card ctx-card" data-tile="ctx">
+    <div class="ctx-head"><span class="ctx-head__left"><span class="card-title" id="ctx-title">Context fill</span>
+        <button class="st-btn st-btn--secondary eject-btn" id="unload-btn" type="button" title="Waiting for the server"
+          disabled><svg class="st-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M12 4.6 19.2 14H4.8z" />
+            <rect x="4.8" y="16.2" width="14.4" height="2.6" rx="1.2" fill="currentColor" />
+          </svg></button></span></div>
+    <div class="ctx-gauge">
+      <svg class="st-gauge" viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="st-gauge__track" cx="60" cy="60" r="50" fill="none" stroke-width="10" stroke-linecap="round"
+          stroke-dasharray="235.6 314.2" transform="rotate(135 60 60)" />
+        <circle class="st-gauge__fill ctx-seg ctx-seg--cached" id="ctx-seg-cached" cx="60" cy="60" r="50" fill="none"
+          stroke-width="10" stroke-dasharray="0 314.2" transform="rotate(135 60 60)" />
+        <circle class="st-gauge__fill ctx-seg ctx-seg--read" id="ctx-seg-read" cx="60" cy="60" r="50" fill="none"
+          stroke-width="10" stroke-dasharray="0 314.2" transform="rotate(135 60 60)" />
+        <circle class="st-gauge__fill ctx-seg ctx-seg--answer" id="ctx-seg-answer" cx="60" cy="60" r="50" fill="none"
+          stroke-width="10" stroke-dasharray="0 314.2" transform="rotate(135 60 60)" />
+      </svg>
+      <div class="ctx-gauge__label"><span class="ctx-gauge__pct" id="ctx-pct">0%</span><span class="muted"
+          id="ctx-sub">&ndash;</span></div>
+    </div>
+    <p class="small muted ctx-note" id="ctx-note" hidden>Waiting in the queue</p>
+  </div>`;
+// The Memory tile: what the run costs in memory and heat - the experts held in VRAM beside the label, then the
+// VRAM, System RAM and GPU temperature bars.
+const MEM_TILE = `
+  <div class="st-card metric-card ctx-card" data-tile="mem">
+    <div class="ctx-head"><span class="st-metric__label">${icon("memory", "st-icon st-icon--sm")}Memory</span><span
+        class="muted" id="slots-text">&ndash;</span></div>
+    <div class="bar-row"><span>VRAM</span><span class="muted" id="vram-text">&ndash;</span></div>
+    <div class="st-progress" id="vram-progress">
+      <div class="st-progress__bar" id="vram-bar" style="width:0%"></div>
+    </div>
+    <div class="bar-row"><span>System RAM</span><span class="muted" id="ram-text">&ndash;</span></div>
+    <div class="st-progress" id="ram-progress">
+      <div class="st-progress__bar" id="ram-bar" style="width:0%"></div>
+    </div>
+    <div class="bar-row"><span>GPU temperature</span><span class="muted" id="temp-text">&ndash;</span></div>
+    <div class="st-progress" data-tone="warn">
+      <div class="st-progress__bar" id="temp-bar" style="width:0%"></div>
+    </div>
+  </div>`;
+
 function buildTiles(order) {
   const known = METRICS.map((m) => m.key);
   tileOrder = [...new Set([...(order || []).map((k) => TILE_ALIAS[k] || k).filter((k) => known.includes(k)), ...TILES_DEFAULT])];
@@ -273,6 +319,9 @@ function buildTiles(order) {
       stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
     </svg>
   </div></div>`);
+  // The two tiles that grew out of the old full-width Context card lead the grid; they are fixed content, not
+  // part of the run config's tile order.
+  cards.unshift(CTX_TILE, MEM_TILE);
   $("metrics").innerHTML = cards.join("");
 }
 buildTiles(TILES_DEFAULT);
@@ -933,8 +982,8 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
 
   // context fill (#4636): the running request in its parts, else the last one
   renderContext(live, eng, last, on);
-  // The card is about this model's context, so its title says which model; the experts it holds sit beside it as
-  // plain text now (no bar of their own), and the full name is the tooltip.
+  // The Context tile is about this model's context, so its title says which model; the experts it holds read in the
+  // Memory tile's head as plain text now (no bar of their own), and the full name is the tooltip.
   const bits = (eng.model || "").split("-").filter(Boolean);
   $("ctx-title").textContent = bits.length ? bits.slice(-2).join("-") : "Context fill";
   $("ctx-title").title = eng.model || "";
