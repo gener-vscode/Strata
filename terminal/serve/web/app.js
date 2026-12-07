@@ -218,6 +218,7 @@ const METRICS = [
 const TILE_ALIAS = { gpuLoad: "gpu", gpuTemp: "temp", cpuLoad: "system", diskRead: "system" };
 const TILES_DEFAULT = METRICS.map((m) => m.key);
 let tileOrder = TILES_DEFAULT;
+let builtTiles = false;   // the grid exists only after the first build; a rebuild wipes it
 // The Context tile: the model's name and its eject button over the fill gauge, with the queue note under it. It
 // leads the metric grid at the standard tile size; the full-width card it grew out of is gone.
 const CTX_TILE = `
@@ -266,7 +267,13 @@ const MEM_TILE = `
 
 function buildTiles(order) {
   const known = METRICS.map((m) => m.key);
-  tileOrder = [...new Set([...(order || []).map((k) => TILE_ALIAS[k] || k).filter((k) => known.includes(k)), ...TILES_DEFAULT])];
+  const next = [...new Set([...(order || []).map((k) => TILE_ALIAS[k] || k).filter((k) => known.includes(k)), ...TILES_DEFAULT])];
+  // The poll asks again on every response. Rebuilding wipes the grid, and the Context gauge and the
+  // memory bars would then start from zero and replay their transition; when the order resolves to
+  // the tiles already on screen there is nothing to redo, so the nodes and their values stay.
+  if (builtTiles && next.join() === tileOrder.join()) return;
+  builtTiles = true;
+  tileOrder = next;
   const byKey = Object.fromEntries(METRICS.map((m) => [m.key, m]));
   const cards = tileOrder.map((k) => {
     const m = byKey[k];
