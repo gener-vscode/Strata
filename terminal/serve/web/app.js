@@ -96,6 +96,9 @@ $("log-reset-tail").onclick = () => { logCursor = null; logLines = []; paintLog(
 // the system's theme until the user picks one (only a click is saved)
 function setTheme(t, save) {
   document.documentElement.dataset.theme = t;
+  // the browser's own chrome follows the theme: the address bar on a page, the status bar on an installed app
+  const tint = document.querySelector("meta[name=theme-color]");
+  if (tint) tint.content = t === "dark" ? "#0e1113" : "#f9fafb";
   if (save) try { localStorage.setItem("strata.theme", t); } catch (e) { /* ignore */ }
   $("theme-icon").setAttribute("href", `${SPRITE}#i-${t === "dark" ? "sun" : "moon"}`);
   $("dark-toggle").setAttribute("aria-checked", String(t === "dark"));
@@ -204,33 +207,141 @@ async function loadHealth() {
 
 // ------------------------------------------------------------------ Monitor
 const METRICS = [
-  {key: "model", label: "Model", icon: "info", unit: ""},
-  {key: "speed", label: "Speed", icon: "gauge", unit: "t/s", series: "tok_s"},
+  { key: "speed", label: "Speed (t/s)", icon: "gauge", unit: "t/s", series: "tok_s" },
   // #5484: what the load is (NVML, amdgpu and the Mac report time busy, not compute in use)
-  {key: "gpu", label: "GPU load", icon: "gpu", unit: "%", series: "gpu_util", max: 100,
-   hint: "Share of the time the GPU had work to do. It does not say how much of its compute is in use."},
-  {key: "vram", label: "VRAM", icon: "layers", unit: "GB", series: "gpu_mem_used"},
-  {key: "temp", label: "GPU temp", icon: "thermometer", unit: "°C", series: "gpu_temp", tone: "warn"},
-  {key: "power", label: "Power", icon: "bolt", unit: "W", series: "gpu_power"},
-  {key: "pcie", label: "PCIe", icon: "link", unit: "", series: "gpu_pcie_rx_mb", tone: "info"},
-  {key: "cpu", label: "CPU", icon: "cpu", unit: "%", series: "cpu", max: 100},
-  {key: "disk", label: "Disk read", icon: "disk", unit: "MB/s", series: "disk_read_mb", tone: "info"},
+  {
+    key: "gpu", label: "GPU load", icon: "gpu", unit: "%", series: "gpu_util", max: 100,
+    hint: "Share of the time the GPU had work to do. It does not say how much of its compute is in use."
+  },
+  { key: "temp", label: "GPU temp", icon: "thermometer", unit: "°C", series: "gpu_temp", tone: "warn" },
+  { key: "power", label: "Power", icon: "bolt", unit: "W", series: "gpu_power" },
+  { key: "system", label: "System", icon: "cpu", unit: "", series: "cpu" },
 ];
-$("metrics").innerHTML = METRICS.map((m) => `
-  <div class="st-card metric-card${m.key === "model" ? " model-card" : ""}"><div class="st-metric">
+// The run config's "tiles" may use the fork's names; map them so a config written for it still orders these.
+const TILE_ALIAS = { gpuLoad: "gpu", gpuTemp: "temp", cpuLoad: "system", diskRead: "system" };
+const TILES_DEFAULT = METRICS.map((m) => m.key);
+let tileOrder = TILES_DEFAULT;
+let builtTiles = false;   // the grid exists only after the first build; a rebuild wipes it
+// The Context tile: the model's name and its eject button over the fill gauge, the experts it holds at the top
+// right, the queue note under it. It leads the metric grid at the standard tile size; the full-width card it
+// grew out of is gone.
+const CTX_TILE = `
+  <div class="st-card metric-card ctx-card" data-tile="ctx">
+    <div class="ctx-head"><span class="st-metric__label"><button class="eject-btn" id="unload-btn" type="button"
+        title="Waiting for the server" disabled><svg class="st-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M12 4.6 19.2 14H4.8z" />
+          <rect x="4.8" y="16.2" width="14.4" height="2.6" rx="1.2" fill="currentColor" />
+        </svg></button><span id="ctx-title">Context fill</span></span><span class="tile-head-value"
+        id="slots-text">&ndash;</span></div>
+    <div class="ctx-gauge">
+      <svg class="st-gauge" viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="st-gauge__track" cx="60" cy="60" r="50" fill="none" stroke-width="10" stroke-linecap="round"
+          stroke-dasharray="235.6 314.2" transform="rotate(135 60 60)" />
+        <circle class="st-gauge__fill ctx-seg ctx-seg--cached" id="ctx-seg-cached" cx="60" cy="60" r="50" fill="none"
+          stroke-width="10" stroke-dasharray="0 314.2" transform="rotate(135 60 60)" />
+        <circle class="st-gauge__fill ctx-seg ctx-seg--read" id="ctx-seg-read" cx="60" cy="60" r="50" fill="none"
+          stroke-width="10" stroke-dasharray="0 314.2" transform="rotate(135 60 60)" />
+        <circle class="st-gauge__fill ctx-seg ctx-seg--answer" id="ctx-seg-answer" cx="60" cy="60" r="50" fill="none"
+          stroke-width="10" stroke-dasharray="0 314.2" transform="rotate(135 60 60)" />
+      </svg>
+      <div class="ctx-gauge__label"><span class="ctx-gauge__pct" id="ctx-pct">0%</span><span class="muted"
+          id="ctx-sub">&ndash;</span></div>
+    </div>
+    <p class="small muted ctx-note" id="ctx-note" hidden>Waiting in the queue</p>
+  </div>`;
+// The Memory tile: what the run costs in memory - the VRAM, System RAM and Swap bars.
+const MEM_TILE = `
+  <div class="st-card metric-card ctx-card" data-tile="mem">
+    <div class="ctx-head"><span class="st-metric__label">${icon("memory", "st-icon st-icon--sm")}Memory</span></div>
+    <div class="bar-row"><span>VRAM</span><span class="muted" id="vram-text">&ndash;</span></div>
+    <div class="st-progress" id="vram-progress">
+      <div class="st-progress__bar" id="vram-bar" style="width:0%"></div>
+    </div>
+    <div class="bar-row"><span>System RAM</span><span class="muted" id="ram-text">&ndash;</span></div>
+    <div class="st-progress" id="ram-progress">
+      <div class="st-progress__bar" id="ram-bar" style="width:0%"></div>
+    </div>
+    <div class="bar-row" id="swap-row"><span>Swap</span><span class="muted" id="swap-text">&ndash;</span></div>
+    <div class="st-progress" id="swap-progress">
+      <div class="st-progress__bar" id="swap-bar" style="width:0%"></div>
+    </div>
+  </div>`;
+
+function buildTiles(order) {
+  const known = METRICS.map((m) => m.key);
+  const next = [...new Set([...(order || []).map((k) => TILE_ALIAS[k] || k).filter((k) => known.includes(k)), ...TILES_DEFAULT])];
+  // The poll asks again on every response. Rebuilding wipes the grid, and the Context gauge and the
+  // memory bars would then start from zero and replay their transition; when the order resolves to
+  // the tiles already on screen there is nothing to redo, so the nodes and their values stay.
+  if (builtTiles && next.join() === tileOrder.join()) return;
+  builtTiles = true;
+  tileOrder = next;
+  const byKey = Object.fromEntries(METRICS.map((m) => [m.key, m]));
+  const cards = tileOrder.map((k) => {
+    const m = byKey[k];
+    return `
+  <div class="st-card metric-card" data-tile="${k}"><div class="st-metric">
     <span class="st-metric__label" id="ml-${m.key}"${m.hint ? ` title="${esc(m.hint)}"` : ""}>${icon(m.icon, "st-icon st-icon--sm")}${esc(m.label)}</span>
     ${m.key === "speed" ? `<div class="speed-values">
-      <div><span class="st-metric__value" id="mv-speed">-</span><span class="st-metric__sub" id="ms-speed">Decode</span><span class="st-metric__sub speed-range" id="sr-speed"></span></div>
-      <div class="speed-prefill"><span class="st-metric__value" id="mv-prefill">-</span><span class="st-metric__sub" id="ms-prefill">Prefill</span><span class="st-metric__sub speed-range" id="sr-prefill"></span></div>
-    </div>` : m.key === "model" ? `<span class="st-metric__value model-card__name" id="mv-model">–</span>
-    <span class="st-metric__sub" id="ms-model"></span>` : `<span class="st-metric__value" id="mv-${m.key}">–</span>
+      <div id="col-speed"><span class="st-metric__value" id="mv-speed">-</span><span class="st-metric__sub" id="sl-speed"></span></div>
+      <div class="speed-prefill" id="col-prefill"><span class="st-metric__value" id="mv-prefill">-</span><span class="st-metric__sub" id="sl-prefill"></span></div>
+    </div>` : m.key === "system" ? `<div class="speed-values">
+      <div><span class="st-metric__value" id="mv-syscpu">-</span><span class="st-metric__sub" id="ms-syscpu"></span></div>
+      <div class="speed-prefill"><span class="st-metric__value" id="mv-sysdisk">-</span><span class="st-metric__sub" id="ms-sysdisk"></span></div>
+    </div>` : `<span class="st-metric__value" id="mv-${m.key}">–</span>
     <span class="st-metric__sub" id="ms-${m.key}"></span>${m.key === "temp" || m.key === "power" ? `<span class="st-metric__sub speed-range" id="sr-${m.key}"></span>` : ""}`}
-    ${m.key === "model" ? `<div class="model-card__facts" id="model-facts"></div>` : `<svg class="st-metric__spark" id="sp-${m.key}" viewBox="0 0 100 32" preserveAspectRatio="none"${m.tone ? ` data-tone="${m.tone}"` : ""}>
+    <svg class="st-metric__spark" id="sp-${m.key}" viewBox="0 0 100 32" preserveAspectRatio="none"${m.tone ? ` data-tone="${m.tone}"` : ""}>
       <path class="area" fill="currentColor" opacity=".12"/><path class="line" fill="none" stroke="currentColor"
       stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
-      ${m.key === "speed" ? `<g id="sp-prefill" class="speed-prefill"><path class="area" fill="currentColor" opacity=".12"/>
+      ${m.key === "speed" || m.key === "system" ? `<g id="${m.key === "speed" ? "sp-prefill" : "sp-sysdisk"}" class="speed-prefill"><path class="area" fill="currentColor" opacity=".12"/>
       <path class="line" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"
-      stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>` : ""}</svg>`}</div></div>`).join("");
+      stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>` : ""}</svg>
+  </div></div>`;
+  });
+  // The Statistics tile sits between Speed and the GPU tiles: the run's average as the bright figure and the
+  // window's min-max under it, in the same left-decode / right-prefill shape as the Speed tile.
+  cards.splice(tileOrder.indexOf("speed") + 1, 0, `
+  <div class="st-card metric-card" data-tile="stats"><div class="st-metric">
+    <span class="st-metric__label">${icon("activity", "st-icon st-icon--sm")}Statistics (t/s)</span>
+    <div class="speed-values">
+      <div><span class="st-metric__value" id="st-avg-decode">–</span><span class="st-metric__sub" id="st-range-decode"></span></div>
+      <div class="speed-prefill"><span class="st-metric__value" id="st-avg-prefill">–</span><span class="st-metric__sub" id="st-range-prefill"></span></div>
+    </div>
+    <svg class="st-metric__spark" id="sp-stats" viewBox="0 0 100 32" preserveAspectRatio="none">
+      <path class="area" fill="currentColor" opacity=".12"/><path class="line" fill="none" stroke="currentColor"
+      stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      <g id="sp-stats-prefill" class="speed-prefill"><path class="area" fill="currentColor" opacity=".12"/>
+      <path class="line" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"
+      stroke-linecap="round" vector-effect="non-scaling-stroke"/></g></svg>
+  </div></div>`);
+  // 560px and below GPU load and Power read better in one tile of the Speed tile's shape, and GPU temp is dropped
+  // (app.css). Built here and hidden by CSS above that line, so the two figures are written the same way at any width.
+  cards.splice(tileOrder.indexOf("gpu") + 1, 0, `
+  <div class="st-card metric-card tile-gpu" data-tile="gpu"><div class="st-metric">
+    <div class="ctx-head"><span class="st-metric__label">${icon("gpu", "st-icon st-icon--sm")}GPU</span><span
+        class="tile-head-value" id="gpu-temp-text">&ndash;</span></div>
+    <div class="speed-values">
+      <div><span class="st-metric__value" id="mv-gpu-load">–</span><span class="st-metric__sub" id="ms-gpu-load">Load</span></div>
+      <div class="speed-prefill"><span class="st-metric__value" id="mv-gpu-power">–</span><span class="st-metric__sub" id="ms-gpu-power">Power</span></div>
+    </div>
+    <svg class="st-metric__spark" id="sp-gpu-power" viewBox="0 0 100 32" preserveAspectRatio="none">
+      <path class="area" fill="currentColor" opacity=".12"/><path class="line" fill="none" stroke="currentColor"
+      stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      <g id="sp-gpu-temp" class="speed-prefill"><path class="area" fill="currentColor" opacity=".12"/>
+      <path class="line" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"
+      stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>
+    </svg>
+  </div></div>`);
+  // The two tiles that grew out of the old full-width Context card lead the grid; they are fixed content, not
+  // part of the run config's tile order.
+  cards.unshift(CTX_TILE, MEM_TILE);
+  $("metrics").innerHTML = cards.join("");
+}
+buildTiles(TILES_DEFAULT);
+// The width the layout changes at: the requests table is drawn on its side below it and the tiles go two to a row,
+// so both are redrawn when the line is crossed.
+const narrowScreen = matchMedia("(max-width: 560px)");
+narrowScreen.addEventListener("change", () => { if (lastMetrics) render(lastMetrics); });
 
 function spark(id, values, max) {
   const svg = $(id);
@@ -244,9 +355,10 @@ function spark(id, values, max) {
 }
 function setMetric(key, value, unit, sub, why) {
   $(`mv-${key}`).innerHTML = value == null ? "–" : `${esc(value)}${unit ? `<small>${esc(unit)}</small>` : ""}`;
-  $(`ms-${key}`).textContent = sub || "";
-  // why a card has no reading (the server's gpu_note), on its line and as its tooltip (#5457)
-  $(`ms-${key}`).title = why || "";
+  // A card may have no sub line at all - the Speed tile's numbers carry their unit in the title now - so the
+  // line and its tooltip are optional rather than assumed.
+  const ms = $(`ms-${key}`);
+  if (ms) { ms.textContent = sub || ""; ms.title = why || ""; }
 }
 
 let lastMetrics = null, metricsFailures = 0, keyWarned = false, mcpTick = 0;
@@ -290,6 +402,8 @@ async function poll() {
       }
       if (metricsHold && (metricsAgree(m.live, metricsHold.state) || epoch > metricsHold.after)) metricsHold = null;
       lastMetrics = m;
+      // the run config's "tiles" sets the order; rebuilding clears the sparklines, so only do it when it changes
+      if (m.tiles && m.tiles.join() !== tileOrder.join()) buildTiles(m.tiles);
       metricsFailures = 0;
       setOffline(false);
       render(lastMetrics);
@@ -354,22 +468,26 @@ function turnBlocksUnload(live) {
   const state = (live && live.state) || "";
   return pageBusy() || state === "reading" || state === "generating" || (live && live.queued > 0);
 }
-function setModelButton(text, title, disabled) {
+// The control is a round icon beside the model's name now, so the word only lives in the tooltip and the
+// glyph says what the click does: eject while the model is loaded, download while it is not.
+const ICON_EJECT = '<svg class="st-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 4.6 19.2 14H4.8z"/><rect x="4.8" y="16.2" width="14.4" height="2.6" rx="1.2" fill="currentColor"/></svg>';
+const ICON_LOAD = '<svg class="st-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3 4.8 12.4h4.4V20h5.6v-7.6h4.4z"/></svg>';
+function setModelButton(text, title, disabled, icon) {
   const btn = $("unload-btn");
-  btn.textContent = text; btn.title = title; btn.disabled = disabled;
+  btn.innerHTML = icon || ICON_EJECT; btn.title = title; btn.disabled = disabled;
   fitHeader();
 }
 function modelButton(live) {
-  if (modelOp === "load") return setModelButton(tr("model.loading", "Loading…"), tr("model.loadingTitle", "The model is loading"), true);
+  if (modelOp === "load") return setModelButton(tr("model.loading", "Loading…"), tr("model.loadingTitle", "The model is loading"), true, ICON_LOAD);
   if (modelOp === "unload") return setModelButton(tr("model.unloading", "Unloading…"), tr("model.unloadingTitle", "The model is unloading"), true);
   const state = (live && live.state) || "";
   const metricsBusy = state === "reading" || state === "generating" || (live && live.queued > 0);
   const imageNow = imageLive(live);
   const unload = tr("model.unload", "Unload");
   if (state === "unloaded") {
-    if (imageNow) return setModelButton(tr("model.loading", "Loading…"), tr("model.imageLoading", "An image is already loading the model"), true);
-    if (pageBusy()) return setModelButton(tr("model.loading", "Loading…"), tr("model.replyLoading", "A reply is already loading the model"), true);
-    return setModelButton(tr("model.load", "Load"), tr("model.loadTitle", "Load the model now. A message also loads it."), false);
+    if (imageNow) return setModelButton(tr("model.loading", "Loading…"), tr("model.imageLoading", "An image is already loading the model"), true, ICON_LOAD);
+    if (pageBusy()) return setModelButton(tr("model.loading", "Loading…"), tr("model.replyLoading", "A reply is already loading the model"), true, ICON_LOAD);
+    return setModelButton(tr("model.load", "Load"), tr("model.loadTitle", "Load the model now. A message also loads it."), false, ICON_LOAD);
   }
   if (imageNow) return setModelButton(unload, tr("model.imageBusy", "An image is generating. It finishes on its own."), true);
   if (!state) return setModelButton("…", tr("model.waiting", "Waiting for the server"), true);
@@ -465,6 +583,11 @@ function setOffline(on) {
     document.documentElement.style.setProperty("--st-header-h", `${h}px`);
   }
   veil.hidden = !on;
+  // The veil starts under the header, so the thin request line across the top of the window (app.css, 560px and
+  // below) is not covered by it. Nothing refreshes that figure while the server is not answering, so the line is
+  // hidden with the veil rather than left showing a last request as though it were still running.
+  const prog = $("state-progress");
+  if (prog) prog.hidden = on;
 }
 // The browser knows a network is gone long before a request to it runs into the timeout above. The poll loop keeps
 // running either way, so starting Strata again lifts the veil without reloading.
@@ -587,9 +710,9 @@ async function pullSpeedWindow() {
 }
 function fillSpeedRange() {
   const range = speedRange([...speedWin.values()]);
-  for (const [id, key, d] of [["sr-speed", "decode", 1], ["sr-prefill", "prefill", 0]]) {
+  for (const [id, key, d] of [["st-range-decode", "decode", 1], ["st-range-prefill", "prefill", 0]]) {
     const r = range[key], el = $(id);
-    el.textContent = r ? `min ${fmt(r.min, d)} · max ${fmt(r.max, d)}` : "";
+    el.textContent = r ? `${fmt(r.min, d)}-${fmt(r.max, d)}` : "";
     el.title = r ? `The slowest and the fastest of the last ${fmt(r.n)} requests. The server keeps up to 500.` : "";
   }
 }
@@ -675,22 +798,81 @@ function renderContext(live, eng, last, on) {
   $("ctx-pct").textContent = c.pct == null ? "–" : `${c.pct}%`;
   $("ctx-pct").dataset.tone = c.tone;
   $("ctx-sub").textContent = c.ctx ? `${kfmt(c.used)} / ${ctxfmt(c.ctx)}` : "–";
-  for (const k of ["cached", "read", "answer", "free"]) {
-    $(`ctx-leg-${k}`).textContent = c.ctx || k !== "free" ? kfmt(c[k]) : "–";
-    $(`ctx-row-${k}`).classList.toggle("is-now", c.now === k);
-  }
+
   $("ctx-note").hidden = !c.queued;
 }
+const REQ_STATUS = 3;   // the header's Status column, which 560px and below drops and folds into the time
+const REQ_HIT = 7;      // the hit rate column, hidden when no request has one
+function requestCells(r, narrow = false) {
+  const badge = {
+    stop: ["", "Done"], length: ["", "Max tokens"], cancel: ["st-badge--queued", "Stopped"],
+    disconnect: ["st-badge--queued", "Closed"], error: ["st-badge--error", "Error"],
+    timeout: ["st-badge--queued", "Timeout"]
+  };
+  const [cls, text] = badge[r.finish] || ["", r.finish || "–"];
+  // 560px and below the Status row goes, so the badge's own colour moves onto the time (app.css).
+  const tone = !narrow ? "" : cls === "st-badge--error" ? " is-error" : cls === "st-badge--queued" ? " is-queued" : "";
+  const t = new Date(r.time * 1000).toLocaleTimeString([], narrow ? { hour: "2-digit", minute: "2-digit" }
+    : { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const proj = r.projection == null ? "" : ` <span class="st-badge${r.projection ? " st-badge--reading" : ""}" title="experimental speed projection ${r.projection ? "on" : "off"}">${r.projection ? "ESP" : "stock"}</span>`;
+  // The PCIe share is folded into the hit rate now: 90.4% plus 0.1% PCIe reads as one figure, 90.5%, with no
+  // second column to explain it. A request with neither stays "–".
+  const hit = r.hit_rate == null ? "–" : `${((r.hit_rate + (r.pcie_share || 0)) * 100).toFixed(1)}%`;
+  const fresh = r.prompt_tokens == null ? null : Math.max(0, r.prompt_tokens - (r.reused || 0));
+  const prefillRate = fresh > 0 && r.prompt_ms > 0 ? fresh / (r.prompt_ms / 1000) : null;
+  // The order below is the header's order (index.html).
+  return [[esc(t), narrow ? `num req-time${tone}` : ""],
+  [fmt(r.decode_tok_s, 1), "num"], [fmt(prefillRate), "num"],
+  [`<span class="st-badge ${cls}">${esc(text)}</span>${proj}`, ""],
+  [narrow ? kfmt(r.prompt_tokens) : fmt(r.prompt_tokens), "num"],
+  [narrow ? kfmt(r.reused) : fmt(r.reused), "num"],
+  [narrow ? kfmt(r.output_tokens) : fmt(r.output_tokens), "num"],
+  [hit, "num"], [`${fmt(r.duration_s, 1)} s`, "num"]];
+}
+// 560px and below a request is a column, so the pointer lights the column it is in rather than the row it crosses.
+let hoverCol = -1;
+function highlightColumn(n) {
+  if (n === hoverCol) return;
+  hoverCol = n;
+  for (const c of document.querySelectorAll("#req-body .hover")) c.classList.remove("hover");
+  if (n < 0) return;
+  for (const row of document.querySelectorAll("#req-body tr"))
+    if (row.children[n]) row.children[n].classList.add("hover");
+}
+$("req-body").addEventListener("mouseover", (e) => {
+  const cell = e.target.closest("td");
+  highlightColumn(narrowScreen.matches && cell ? cell.cellIndex : -1);
+});
+$("req-body").addEventListener("mouseleave", () => highlightColumn(-1));
+// 560px and below a request is a column, so how many fit depends on the window: count them from the left until the
+// card is full instead of letting the table scroll sideways.
+function requestFit(wrap, body) {
+  const rows = [...body.rows];
+  const columns = rows.length ? rows[0].cells.length - 1 : 0;      // less the sticky label column
+  if (!wrap.clientWidth || columns < 2 || wrap.scrollWidth <= wrap.clientWidth + 1) return columns;
+  const widthOf = (i) => Math.max(...rows.map((r) => r.cells[i].getBoundingClientRect().width));
+  let room = wrap.clientWidth - widthOf(0), keep = 0;
+  for (let i = 1; i <= columns; i++) {
+    const w = widthOf(i);
+    if (w > room) break;
+    room -= w; keep++;
+  }
+  return Math.max(1, keep);
+}
+let resizeTimer = null;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (lastMetrics && tab === "monitor") render(lastMetrics); }, 150);
+});
+
 function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   // model state
   // A local turn keeps metrics on "unloaded" for the whole engine start.
   const imageNow = imageLive(live);
   const starting = modelOp === "load" || imageNow || (busy != null && live.state === "unloaded");
   const on = !modelOp && live.queued > 0 ? "queued" : live.state;
-  for (const b of document.querySelectorAll("#state-badges .st-badge")) {
-    const lit = (b.dataset.s === on || b.dataset.s === live.state) && !(starting && b.dataset.s === "unloaded");
-    b.classList.toggle("on", lit);
-  }
+  // One badge, coloured by CSS from data-state; the row of legend pills is gone (index.html).
+  $("state-label").dataset.state = on;
   const prog = $("state-progress");
   let label = "Waiting for a request", detail = "", pct = 0;
   if (modelOp === "load" || (busy != null && live.state === "unloaded" && !imageNow)) {
@@ -732,34 +914,49 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
   $("state-bar").style.width = `${pct}%`;
 
   // the eight cards
-  // Idle: not the last request's speed (one request is noisy) but the run's average from the server's totals
-  // (token-weighted, the same figure the engine's DONE lines and Prometheus report). Live stays live.
+  // The Statistics tile's averages come from the server's totals (token-weighted, the same figures the engine's
+  // DONE lines and Prometheus report); the Speed tile shows the live figure.
   const avgDecode = totals && totals.decode_ms > 0 && totals.output_tokens > 0 ? totals.output_tokens / (totals.decode_ms / 1000) : null;
   const readTokens = totals ? totals.prompt_tokens - (totals.reused || 0) : 0;
   const avgPrefill = totals && totals.prompt_ms > 0 && readTokens > 0 ? readTokens / (totals.prompt_ms / 1000) : null;
-  const speed = live.state === "generating" ? live.tok_s : avgDecode != null ? avgDecode : last ? last.decode_tok_s : null;
-  setMetric("speed", speed == null ? null : fmt(speed, 1), "t/s",
-            live.state === "generating" ? "Decode now" : avgDecode != null ? "Decode · run average" : last ? "Decode last request" : "Decode");
-  const prefill = live.state !== "idle" ? live.prefill_tok_s_mean
-                : avgPrefill != null ? avgPrefill : last && last.prompt_ms > 0 ? Math.max(0, last.prompt_tokens - (last.reused || 0)) / (last.prompt_ms / 1000) : null;
-  setMetric("prefill", prefill == null ? null : fmt(prefill), "t/s",
-            live.state === "reading" ? "Prefill now" : live.state === "generating" ? "Prefill this request" : avgPrefill != null ? "Prefill · run average" : last ? "Prefill last request" : "Prefill");
+  // Speed is the live figure: what is being written now while a request runs, the last completed request when
+  // idle. The run's average and the window's min-max live in the Statistics tile instead.
+  const speed = live.state === "generating" ? live.tok_s : last ? last.decode_tok_s : null;
+  setMetric("speed", speed == null ? null : fmt(speed, 1), "", "");
+  const prefill = live.state === "reading" || live.state === "generating" ? live.prefill_tok_s_mean
+    : last && last.prompt_ms > 0 ? Math.max(0, last.prompt_tokens - (last.reused || 0)) / (last.prompt_ms / 1000) : null;
+  setMetric("prefill", prefill == null ? null : fmt(prefill), "", "");
+  // Under each figure, whether it is the live number or the last completed request's; when only one side is
+  // live, the stale side reads dimmer.
+  const nowDecode = live.state === "generating";
+  const nowPrefill = live.state === "reading" || live.state === "generating";
+  $("sl-speed").textContent = nowDecode ? "now" : "last";
+  $("sl-prefill").textContent = nowPrefill ? "now" : "last";
+  $("col-speed").classList.toggle("is-dim", nowDecode !== nowPrefill && !nowDecode);
+  $("col-prefill").classList.toggle("is-dim", nowDecode !== nowPrefill && !nowPrefill);
+  $("st-avg-decode").textContent = avgDecode == null ? "–" : fmt(avgDecode, 1);
+  $("st-avg-prefill").textContent = avgPrefill == null ? "–" : fmt(avgPrefill);
   spark("sp-speed", h.tok_s);
   spark("sp-prefill", h.prefill_tok_s_mean);
   if (speedWinSince !== (totals && totals.since)) { speedWin = new Map(); speedWinSince = totals && totals.since; pullSpeedWindow(); }
   for (const r of requests) if (r.id != null) speedWin.set(r.id, r);
   speedWin = keepNewest(speedWin, SPEED_KEPT);
+  // The Statistics tile carries the decode and prefill pair over the request history in time order, so its
+  // average and its min-max sit above the curve they describe: decode in the card's colour, prefill in blue.
+  const hist = [...speedWin.values()].sort((a, b) => a.time - b.time);
+  spark("sp-stats", hist.map((r) => r.decode_tok_s));
+  spark("sp-stats-prefill", hist.map(prefillOf));
   fillSpeedRange();
   // a model split across several cards (issue #112): the cards show their total / mean / hottest, and each card's own
   const per = (f) => (hw.gpus || []).map((g) => `GPU ${g.index} ${f(g)}`).join(" · ");
   const multi = (hw.gpus || []).length > 1;
+  // The PCIe link is a wiring detail nobody watches day to day, so it is not a tile of its own any more; it sits
+  // under the card name it describes, the way the fork keeps it.
+  const gl = hw.gpu_pcie_gen_max || hw.gpu_pcie_gen;
+  const link = gl ? `Gen${gl}${hw.gpu_pcie_width ? ` x${hw.gpu_pcie_width}` : ""}` : "";
   setMetric("gpu", hw.gpu_util == null ? null : fmt(hw.gpu_util), "%",
-            multi ? per((g) => (g.util == null ? "–" : `${fmt(g.util)}%`)) : st.gpu_name || (st.gpu_note ? "not available" : ""));
+    multi ? per((g) => (g.util == null ? "–" : `${fmt(g.util)}%`)) : st.gpu_name ? `${st.gpu_name}${link ? ` (${link})` : ""}` : (st.gpu_note ? "not available" : ""));
   spark("sp-gpu", h.gpu_util, 100);
-  setMetric("vram", hw.gpu_mem_used == null ? null : gb(hw.gpu_mem_used), hw.gpu_mem_total ? `/ ${gb(hw.gpu_mem_total, 0)} GB` : "GB",
-            multi ? per((g) => (g.mem_used == null ? "–" : `${gb(g.mem_used)} GB`))
-                  : eng.expert_slots ? `${fmt(eng.expert_slots)} experts cached` : (st.gpu_note ? "not available on Windows AMD yet" : ""));
-  spark("sp-vram", h.gpu_mem_used, hw.gpu_mem_total);
   // #5457: a card the server cannot read (a Mac has no temperature or power without root and no PCIe link; a Windows AMD card)
   // says so, with the server's own reason, whether or not the GPU has a name
   const unread = (v) => v == null && !multi && !!st.gpu_note;
@@ -773,105 +970,91 @@ function renderMonitor(live, hw, st, eng, h, last, requests, totals, kept) {
                   : hw.gpu_power_limit ? `of ${fmt(hw.gpu_power_limit)} W limit` : unread(hw.gpu_power) ? "not available" : "",
             unread(hw.gpu_power) ? st.gpu_note : "");
   spark("sp-power", h.gpu_power, hw.gpu_power_limit);
-  // each card trains its own link: with several cards the big number is the weakest card's and the line under it
-  // names every card, because one card's "Gen5 x8" said nothing about a second card trained down to x4
-  // (the per-card words follow the big number's rule: the link the card trained, not the lower one it idles at)
-  // a card that runs narrower than it could - capped to x8 in a x16 slot, or trained down by the board - says both,
-  // because the narrow number alone reads as a link someone chose
-  const link = (g) => { const v = g.pcie_gen_max || g.pcie_gen;
-                        return v ? `Gen${v}${g.pcie_width ? ` x${g.pcie_width}` +
-                               (g.pcie_width_max > g.pcie_width ? ` of x${g.pcie_width_max}` : "") : ""}` : "–"; };
-  // the big number with several cards: the one card whose link carries the least (gpu_pcie_bottleneck); the top-level fields are card 0's
-  const slow = multi && hw.gpu_pcie_bottleneck ? hw.gpu_pcie_bottleneck : null;
-  const one = slow ? { gen: slow.gen, gen_max: slow.gen_max, width: slow.width, width_max: slow.width_max }
-                   : { gen: hw.gpu_pcie_gen, gen_max: hw.gpu_pcie_gen_max, width: hw.gpu_pcie_width, width_max: hw.gpu_pcie_width_max };
-  const gen = one.gen_max || one.gen;
-  const width = one.width ? `x${one.width}` + (one.width_max > one.width ? ` of x${one.width_max}` : "") : "";
-  const rx = hw.gpu_pcie_rx_mb == null ? ""
-           : `${fmt(hw.gpu_pcie_rx_mb, hw.gpu_pcie_rx_mb < 10 ? 1 : 0)} MB/s`;
-  setMetric("pcie", gen ? `Gen${gen}` : null, width,
-            multi ? `${per(link)}${rx ? ` · ${rx} total` : ""}`
-                  : rx === "" ? (unread(gen || null) ? "not available" : "") : `to GPU ${rx}` +
-                  (hw.gpu_pcie_gen && gen && hw.gpu_pcie_gen < gen ? ` · idle Gen${hw.gpu_pcie_gen}` : ""),
-            unread(gen || null) ? st.gpu_note : "");
-  spark("sp-pcie", h.gpu_pcie_rx_mb);
-  setMetric("cpu", hw.cpu == null ? null : fmt(hw.cpu), "%", st.threads ? `${st.cores ? `${st.cores} cores · ` : ""}${st.threads} threads` : "");
-  spark("sp-cpu", h.cpu, 100);
+  // 560px and below the two go into one "GPU" tile, whose chart is the power one (app.css). The same figures,
+  // written beside the tiles they come from.
+  setMetric("gpu-load", hw.gpu_util == null ? null : fmt(hw.gpu_util), "%", "Load");
+  setMetric("gpu-power", hw.gpu_power == null ? null : fmt(hw.gpu_power), "W",
+    hw.gpu_power_limit ? `of ${fmt(hw.gpu_power_limit)} W limit` : "Power");
+  spark("sp-gpu-power", h.gpu_power, hw.gpu_power_limit);
+  // The GPU tile's second curve is its temperature, in the blue the other tiles use for their secondary layer.
+  spark("sp-gpu-temp", h.gpu_temp, 90);
+  // CPU and disk read share one System tile: load on the left with its thread count under it, disk on the right
+  // with the write rate under it, since the disk figure is a read-and-write pair all the same.
+  setMetric("syscpu", hw.cpu == null ? null : fmt(hw.cpu), "%", st.threads ? `${st.threads} threads` : "");
+  spark("sp-system", h.cpu, 100);
+  spark("sp-sysdisk", h.disk_read_mb);
   if (hw.disk_read_mb == null) {
-    setMetric("disk", null, "", st.psutil ? "" : "needs psutil (setup installs it)");
+    setMetric("sysdisk", null, "", st.psutil ? "" : "needs psutil (setup installs it)");
   } else {
     const big = hw.disk_read_mb >= 1000;
-    setMetric("disk", big ? fmt(hw.disk_read_mb / 1024, 2) : fmt(hw.disk_read_mb, hw.disk_read_mb < 10 ? 1 : 0), big ? "GB/s" : "MB/s",
-              hw.disk_write_mb == null ? "" : `write ${fmt(hw.disk_write_mb, 1)} MB/s`);
+    setMetric("sysdisk", big ? fmt(hw.disk_read_mb / 1024, 2) : fmt(hw.disk_read_mb, hw.disk_read_mb < 10 ? 1 : 0), big ? "GB/s" : "MB/s",
+      hw.disk_write_mb == null ? "" : `write ${fmt(hw.disk_write_mb, 1)} MB/s`);
   }
-  spark("sp-disk", h.disk_read_mb);
   // power and temperature averages (#4968); after the cards block above so that block stays self-contained
   sampleHw(hw, !!live.state && live.state !== "idle" && live.state !== "unloaded", `${totals && totals.since}|${eng.model || ""}`);
 
-  // the model card (#4968, from PR #4968 by noahark): which model this is (the name appears nowhere else on this tab) and the averages of
-  // the server's own totals since it started. Tooltips are plain title= text, like the rest of this tab.
-  $("ml-model").title = "Which model this server runs. Apps ask for it by this exact name.";
-  $("mv-model").textContent = eng.model || "–";
-  $("mv-model").title = eng.model || "";
-  $("ms-model").textContent = [eng.max_context ? `${ctxfmt(eng.max_context)} context` : null,
-                               eng.version ? `engine v${eng.version}` : null].filter(Boolean).join(" · ");
-  $("ms-model").title = "The context window this model runs with, and the engine's version.";
-  const avg = [];
-  if (totals && totals.requests) {
-    const read = totals.prompt_tokens - totals.reused;
-    avg.push(["Decode avg", totals.decode_ms > 0 && totals.output_tokens ? `${fmt(totals.output_tokens / (totals.decode_ms / 1000), 1)} t/s` : "–",
-              "Average answer speed since the server started: answer tokens divided by the time spent writing them. Waiting in the queue and reading the prompt are not counted."]);
-    avg.push(["Prefill avg", totals.prompt_ms > 0 && read > 0 ? `${fmt(read / (totals.prompt_ms / 1000))} t/s` : "–",
-              "Average prompt speed since the server started, counting only the tokens that were really read. What came from the cache is left out."]);
-    avg.push(["Per request", `${fmt(totals.prompt_tokens / totals.requests)} in · ${fmt(totals.output_tokens / totals.requests, 1)} out`,
-              "The average prompt and answer length of one request."]);
-    avg.push(["Prompt reused", totals.prompt_tokens ? `${fmt((100 * totals.reused) / totals.prompt_tokens)}%` : "–",
-              "How much of each prompt came from the engine's cache instead of being read again. High means follow-ups are fast."]);
-    const t0 = new Date(totals.since * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-    avg.push(["Since", `${t0} · ${fmt(totals.requests)} requests`,
-              "When this server began counting, and how many requests it has served. Loading or unloading the model does not reset it."]);
-  }
-  $("model-facts").innerHTML = avg.length
-    ? avg.map(([k, v, tip]) => `<span class="mf-k" title="${esc(tip)}">${esc(k)}</span><span class="mf-v">${esc(v)}</span>`).join("")
-    : `<span class="mf-k mf-k--wide">Averages start with the first request.</span>`;
+
 
   // context fill (#4636): the running request in its parts, else the last one
   renderContext(live, eng, last, on);
+  // The Context tile is about this model's context, so its title says which model; the experts it holds read in the
+  // Memory tile's head as plain text now (no bar of their own), and the full name is the tooltip.
+  const bits = (eng.model || "").split("-").filter(Boolean);
+  $("ctx-title").textContent = bits.length ? bits.slice(-2).join("-") : "Context fill";
+  $("ctx-title").title = eng.model || "";
   const cacheBytes = (eng.expert_cache_mib || 0) * 1048576;
   $("slots-text").textContent = eng.expert_slots ? `${fmt(eng.expert_slots)} · ${gb(cacheBytes)} GB` : "–";
-  $("slots-bar").style.width = hw.gpu_mem_total ? `${Math.min(100, (100 * cacheBytes) / hw.gpu_mem_total)}%` : "0%";
+  // VRAM is a bar in this card now, above the System RAM bar, not a tile of its own.
+  $("vram-text").textContent = hw.gpu_mem_used == null ? "–" :
+    `${gb(hw.gpu_mem_used)}${hw.gpu_mem_total ? ` / ${gb(hw.gpu_mem_total, 0)}` : ""} GB`;
+  if (multi) $("vram-progress").title = per((g) => (g.mem_used == null ? "–" : `${gb(g.mem_used)} GB`));
+  const vramPct = hw.gpu_mem_total && hw.gpu_mem_used != null ? (100 * hw.gpu_mem_used) / hw.gpu_mem_total : 0;
+  $("vram-bar").style.width = `${Math.min(100, vramPct)}%`;
+  if (vramPct > 92) $("vram-progress").dataset.tone = "danger"; else delete $("vram-progress").dataset.tone;
+
   $("ram-text").textContent = hw.ram_total ? `${gb(hw.ram_used)} / ${gb(hw.ram_total, 0)} GB` : "–";
   const ramPct = hw.ram_total ? (100 * hw.ram_used) / hw.ram_total : 0;
   $("ram-bar").style.width = `${ramPct}%`;
+  // Swap the run itself is holding (the server plus the engine and its children), against what it is allowed:
+  // a `MemorySwapMax=` cap when the run is a capped service, else the machine's swap. It gets its own bar
+  // rather than a line of the RAM tile because a run at its cap crawls while the machine still shows swap free.
+  const swapDen = hw.swap_limit == null ? hw.swap_total : hw.swap_limit;
+  $("swap-text").textContent = hw.strata_swap == null ? "–" :
+    `${gb(hw.strata_swap)}${swapDen ? ` / ${gb(swapDen, 0)}` : ""} GB`;
+  const swapPct = swapDen && hw.strata_swap != null ? (100 * hw.strata_swap) / swapDen : 0;
+  $("swap-bar").style.width = `${Math.min(100, swapPct)}%`;
+  if (swapPct > 92) $("swap-progress").dataset.tone = "danger"; else delete $("swap-progress").dataset.tone;
+  $("swap-row").title = hw.swap_limit ? "Against this run's swap cap (MemorySwapMax=)." : "Against the machine's swap.";
   if (ramPct > 92) $("ram-progress").dataset.tone = "danger"; else delete $("ram-progress").dataset.tone;
-  $("temp-text").textContent = hw.gpu_temp == null ? "–" : `${fmt(hw.gpu_temp)} °C`;
-  $("temp-bar").style.width = hw.gpu_temp == null ? "0%" : `${Math.min(100, hw.gpu_temp)}%`;
+  $("gpu-temp-text").textContent = hw.gpu_temp == null ? "–" : `${fmt(hw.gpu_temp)} °C`;
 
   // recent requests
   const body = $("req-body");
   // #5484: the VRAM hit rate column only when a request has one (a Mac and a model wholly in VRAM have no expert cache to hit)
   const anyHit = requests.some((r) => r.hit_rate != null);
   $("req-hit").hidden = !anyHit;
+  const shown = requests.slice(0, reqShowAll ? requests.length : 12);
+  const sideways = narrowScreen.matches;   // 560px and below: the table on its side (app.css)
   if (!requests.length) {
-    body.innerHTML = `<tr><td colspan="${anyHit ? 9 : 8}" class="muted">No requests yet</td></tr>`;
+    body.innerHTML = `<tr><td${sideways ? "" : ` colspan="${anyHit ? 9 : 8}"`} class="muted">No requests yet</td></tr>`;
+  } else if (sideways) {
+    // One row per figure, one column per request, newest first. The labels are read from the header app.css hides,
+    // so the two lists can never drift apart - and the header's own tooltips come with them.
+    hoverCol = -1;
+    const heads = [...document.querySelectorAll("#req-wrap thead th")];
+    const rowsOf = (cells) => heads.map((th, i) => th.hidden || i === REQ_STATUS ? "" :   // the status is the colour of the time
+      `<tr><th scope="row"${th.title ? ` title="${esc(th.title)}"` : ""}>${esc(th.textContent)}</th>` +
+      `${cells.map((c) => `<td${c[i][1] ? ` class="${c[i][1]}"` : ""}>${c[i][0]}</td>`).join("")}</tr>`).join("");
+    let cells = shown.map((r) => requestCells(r, true));
+    body.innerHTML = rowsOf(cells);
+    if (!reqShowAll) {
+      const fit = requestFit($("req-wrap"), body);
+      if (fit < cells.length) { cells = cells.slice(0, fit); body.innerHTML = rowsOf(cells); }
+    }
   } else {
-    const badge = {stop: ["", "Done"], length: ["", "Max tokens"], cancel: ["st-badge--queued", "Stopped"],
-                   disconnect: ["st-badge--queued", "Closed"], error: ["st-badge--error", "Error"],
-                   timeout: ["st-badge--queued", "Timeout"]};
-    body.innerHTML = requests.slice(0, reqShowAll ? requests.length : 12).map((r) => {
-      const [cls, text] = badge[r.finish] || ["", r.finish || "–"];
-      const t = new Date(r.time * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
-      const proj = r.projection == null ? "" : ` <span class="st-badge${r.projection ? " st-badge--reading" : ""}" title="experimental speed projection ${r.projection ? "on" : "off"}">${r.projection ? "ESP" : "stock"}</span>`;
-      // #588: the VRAM share; the PCIe share (--pcie-frac) beside it when there is one
-      const hit = r.hit_rate == null ? "–" : `${(r.hit_rate * 100).toFixed(1)}%` +
-        (r.pcie_share ? ` <span class="muted" title="routed experts the GPU read over PCIe (--pcie-frac) or another GPU computed">+${(r.pcie_share * 100).toFixed(1)}% PCIe</span>` : "");
-      // Reused tokens are not prefetched again. Match the Monitor's existing Prefill metric.
-      const fresh = r.prompt_tokens == null ? null : Math.max(0, r.prompt_tokens - (r.reused || 0));
-      const prefillRate = fresh > 0 && r.prompt_ms > 0 ? fresh / (r.prompt_ms / 1000) : null;
-      return `<tr><td>${esc(t)}</td><td><span class="st-badge ${cls}">${esc(text)}</span>${proj}</td><td class="num">${fmt(r.prompt_tokens)}</td>
-        <td class="num">${fmt(r.reused)}</td><td class="num">${fmt(r.output_tokens)}</td><td class="num">${fmt(prefillRate)}</td><td class="num">${fmt(r.decode_tok_s, 1)}</td>
-        ${anyHit ? `<td class="num">${hit}</td>` : ""}<td class="num">${fmt(r.duration_s, 1)} s</td></tr>`;
-    }).join("");
+    hoverCol = -1;
+    body.innerHTML = shown.map((r) =>
+      `<tr>${requestCells(r).filter((_, i) => anyHit || i !== REQ_HIT).map(([v, cls]) => `<td${cls ? ` class="${cls}"` : ""}>${v}</td>`).join("")}</tr>`).join("");
   }
   const all = $("req-all");
   kept = kept == null ? requests.length : kept;
@@ -1998,3 +2181,22 @@ $("img-form").onsubmit = async (ev) => {
     paintLive();
   }
 };
+
+// ------------------------------------------------------- installed as an app (serve/web/manifest.webmanifest)
+// serve/web/sw.js keeps the page and the files it loads for itself in the browser, so opening Strata again does
+// not wait on the PC, and with the server not answering the page still opens and shows its own "Strata is not
+// running" veil instead of the browser's error page. Nothing here is API: every call below /v1, /status,
+// /metrics and every POST, a streaming chat included, goes past the worker untouched, so a cached figure or a
+// cached answer cannot reach the screen.
+//
+// A worker needs a secure address. 127.0.0.1 and localhost are secure, and so is any https address; a LAN
+// address over plain http is not, and there the worker is simply not registered and the page is the same page
+// it has always been.
+if (window.isSecureContext && "serviceWorker" in navigator) {
+  addEventListener("load", () => {
+    // the scope is the page's own directory, so an app served under the run config's "dashboard" path
+    // controls that path and nothing above it
+    navigator.serviceWorker.register("web/sw.js", { scope: new URL("./", location.href).href })
+      .catch(() => { /* without the worker the page works exactly as it did before */ });
+  });
+}
