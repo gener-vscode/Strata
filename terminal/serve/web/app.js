@@ -96,6 +96,9 @@ $("log-reset-tail").onclick = () => { logCursor = null; logLines = []; paintLog(
 // the system's theme until the user picks one (only a click is saved)
 function setTheme(t, save) {
   document.documentElement.dataset.theme = t;
+  // the browser's own chrome follows the theme: the address bar on a page, the status bar on an installed app
+  const tint = document.querySelector("meta[name=theme-color]");
+  if (tint) tint.content = t === "dark" ? "#0e1113" : "#f9fafb";
   if (save) try { localStorage.setItem("strata.theme", t); } catch (e) { /* ignore */ }
   $("theme-icon").setAttribute("href", `${SPRITE}#i-${t === "dark" ? "sun" : "moon"}`);
   $("dark-toggle").setAttribute("aria-checked", String(t === "dark"));
